@@ -302,12 +302,14 @@ class _RecordScreenState extends State<RecordScreen> {
   }
 
   String _duration() {
-    final s = rec.startedAt;
-    if (s == null || rec.points.isEmpty) return '0:00';
+    if (rec.points.isEmpty) return '0:00';
+    // Same start as the saved journey: the first trail point, not the moment
+    // Record was pressed (GPS warm-up is not walking time).
+    final s = rec.points.first.time;
     final end = rec.state == RecState.recording
         ? DateTime.now().toUtc()
         : rec.points.last.time;
-    final d = end.difference(s.toUtc());
+    final d = end.difference(s);
     final h = d.inHours;
     final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
     final sec = d.inSeconds.remainder(60).toString().padLeft(2, '0');
@@ -580,7 +582,7 @@ class _RecordScreenState extends State<RecordScreen> {
     final cs = Theme.of(context).colorScheme;
     final pts = rec.points;
     final latest = rec.latest;
-    final alt = latest?.altitudeM ?? (pts.isEmpty ? null : pts.last.altitudeM);
+    final alt = currentAltitude(pts) ?? latest?.altitudeM;
     return Scaffold(
       appBar: AppBar(
         title: const Text('Backtrack'),
@@ -649,8 +651,7 @@ class _RecordScreenState extends State<RecordScreen> {
     final cs = Theme.of(context).colorScheme;
     final t = Theme.of(context).textTheme;
     final pts = rec.points;
-    final alt =
-        rec.latest?.altitudeM ?? (pts.isEmpty ? null : pts.last.altitudeM);
+    final alt = currentAltitude(pts) ?? rec.latest?.altitudeM;
     final bottom = MediaQuery.paddingOf(context).bottom;
     return Scaffold(
       body: Stack(

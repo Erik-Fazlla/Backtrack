@@ -25,59 +25,111 @@ class ProfilePoint {
   final double altitudeM;
 }
 
-/// Altitude smoothed over [windowM] metres of walking (GPS altitude is noisy:
-/// a few metres up and down every second even on flat ground).
-List<ProfilePoint> _smoothed(List<TrackPoint> pts, {double windowM = 30}) {
-  final raw = <ProfilePoint>[];
+/// Altitudes along the trail with GPS glitches removed.
+///
+/// A phone's GPS altitude can jump by 30-100 m for up to a minute while the
+/// position stays right (seen on a real walk: 169 m -> 273 m in 6 s, standing
+/// still). A reading is dropped when it is more than [maxOffM] away from the
+/// median of the trail [halfWindowM] either side. Steady slopes, however
+/// steep, sit on their own median and are kept.
+List<ProfilePoint> _despiked(List<ProfilePoint> raw,
+    {double halfWindowM = 75, double maxOffM = 12}) {
+  final out = <ProfilePoint>[];
+  var lo = 0;
+  var hi = 0;
+  for (final p in raw) {
+    while (hi < raw.length && raw[hi].distanceM <= p.distanceM + halfWindowM) {
+      hi++;
+    }
+    while (raw[lo].distanceM < p.distanceM - halfWindowM) {
+      lo++;
+    }
+    final window = [for (var k = lo; k < hi; k++) raw[k].altitudeM]..sort();
+    final mid = window.length ~/ 2;
+    final median = window.length.isOdd
+        ? window[mid]
+        : (window[mid - 1] + window[mid]) / 2;
+    if ((p.altitudeM - median).abs() <= maxOffM) out.add(p);
+  }
+  return out.isEmpty ? raw : out;
+}
+
+/// Glitch-free altitude smoothed over [windowM] metres of walking (GPS
+/// altitude also wanders a few metres up and down on flat ground).
+///
+/// Each value is read off a straight line fitted to its neighbours. A plain
+/// average would lag at both ends of the trail, where neighbours exist on
+/// one side only, and show a 10 % climb as 7 %.
+List<ProfilePoint> _smoothed(List<TrackPoint> pts, {double windowM = 60}) {
+  final all = <ProfilePoint>[];
   var d = 0.0;
   TrackPoint? prev;
   for (final p in pts) {
     if (prev != null) d += distanceBetween(prev, p);
     prev = p;
     final a = p.altitudeM;
-    if (a != null) raw.add(ProfilePoint(d, a));
+    if (a != null) all.add(ProfilePoint(d, a));
   }
-  if (raw.isEmpty) return const [];
+  if (all.isEmpty) return const [];
+  final raw = _despiked(all);
   final out = <ProfilePoint>[];
   var lo = 0;
   var hi = 0;
-  var sum = 0.0;
-  for (var i = 0; i < raw.length; i++) {
-    final c = raw[i].distanceM;
+  for (final p in raw) {
+    final c = p.distanceM;
     while (hi < raw.length && raw[hi].distanceM <= c + windowM / 2) {
-      sum += raw[hi].altitudeM;
       hi++;
     }
     while (raw[lo].distanceM < c - windowM / 2) {
-      sum -= raw[lo].altitudeM;
       lo++;
     }
-    out.add(ProfilePoint(c, sum / (hi - lo)));
+    final n = hi - lo;
+    var sx = 0.0, sy = 0.0, sxx = 0.0, sxy = 0.0;
+    for (var k = lo; k < hi; k++) {
+      final x = raw[k].distanceM - c;
+      final y = raw[k].altitudeM;
+      sx += x;
+      sy += y;
+      sxx += x * x;
+      sxy += x * y;
+    }
+    final det = n * sxx - sx * sx;
+    // Too few or too bunched neighbours for a slope: plain average.
+    final fitted = n < 4 || det < 1 ? sy / n : (sy * sxx - sx * sxy) / det;
+    out.add(ProfilePoint(c, fitted));
   }
   return out;
 }
 
-/// Total climb and descent. Only changes bigger than [thresholdM] count, so
-/// leftover noise doesn't add up to fake hills.
-ElevationStats elevationStats(List<TrackPoint> pts, {double thresholdM = 3}) {
+/// Total climb and descent, measured from each low point to the next high
+/// point and back. Swings smaller than [thresholdM] are GPS wander, not
+/// hills, and are ignored; bigger ones count in full.
+ElevationStats elevationStats(List<TrackPoint> pts, {double thresholdM = 5}) {
   final s = _smoothed(pts);
   if (s.isEmpty) return ElevationStats.empty;
   var gain = 0.0, loss = 0.0;
-  var ref = s.first.altitudeM;
-  var maxA = ref, minA = ref;
+  var maxA = s.first.altitudeM, minA = maxA;
+  // Lowest and highest since the last confirmed turn.
+  var low = maxA, high = maxA;
+  var direction = 0; // +1 climbing, -1 descending, 0 not known yet
   for (final p in s) {
     final a = p.altitudeM;
     maxA = math.max(maxA, a);
     minA = math.min(minA, a);
-    final diff = a - ref;
-    if (diff >= thresholdM) {
-      gain += diff;
-      ref = a;
-    } else if (diff <= -thresholdM) {
-      loss -= diff;
-      ref = a;
+    if (direction >= 0) high = math.max(high, a);
+    if (direction <= 0) low = math.min(low, a);
+    if (direction >= 0 && high - a >= thresholdM) {
+      if (direction > 0) gain += high - low;
+      direction = -1;
+      low = a;
+    } else if (direction <= 0 && a - low >= thresholdM) {
+      if (direction < 0) loss += high - low;
+      direction = 1;
+      high = a;
     }
   }
+  if (direction > 0) gain += high - low;
+  if (direction < 0) loss += high - low;
   return ElevationStats(gainM: gain, lossM: loss, maxM: maxA, minM: minA);
 }
 
@@ -93,7 +145,8 @@ List<ProfilePoint> elevationProfile(List<TrackPoint> pts,
 /// Slope over the last [overM] metres walked, in percent (+ = uphill).
 /// Null until at least 20 m with altitude has been walked.
 double? currentGrade(List<TrackPoint> pts, {double overM = 50}) {
-  final s = _smoothed(pts);
+  // Only the recent trail matters; this runs on every screen update.
+  final s = _smoothed(_tail(pts, overM + 150));
   if (s.length < 2) return null;
   final end = s.last;
   var i = s.length - 1;
@@ -103,6 +156,24 @@ double? currentGrade(List<TrackPoint> pts, {double overM = 50}) {
   final run = end.distanceM - s[i].distanceM;
   if (run < 20) return null;
   return (end.altitudeM - s[i].altitudeM) / run * 100;
+}
+
+/// Altitude to show live: the end of the glitch-free, smoothed trail.
+/// Falls back to null when no altitude has been recorded yet.
+double? currentAltitude(List<TrackPoint> pts) {
+  final s = _smoothed(_tail(pts, 150));
+  return s.isEmpty ? null : s.last.altitudeM;
+}
+
+/// The last [metres] of the trail.
+List<TrackPoint> _tail(List<TrackPoint> pts, double metres) {
+  var d = 0.0;
+  var i = pts.length - 1;
+  while (i > 0 && d < metres) {
+    d += distanceBetween(pts[i - 1], pts[i]);
+    i--;
+  }
+  return i <= 0 ? pts : pts.sublist(i);
 }
 
 enum Slope { uphill, downhill, flat }

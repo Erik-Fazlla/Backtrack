@@ -86,7 +86,7 @@ class LocationService {
         lat: pos.latitude,
         lon: pos.longitude,
         accuracyM: pos.accuracy,
-        altitudeM: pos.altitude == 0 ? null : pos.altitude,
+        altitudeM: pos.hasAltitude ? pos.altitude : null,
         speedMps: pos.speed,
         headingDeg: pos.heading,
         time: pos.timestamp.toUtc(),

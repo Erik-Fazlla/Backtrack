@@ -49,3 +49,6 @@ test/real_logs/
 # Offline map files and the pmtiles CLI: large binaries, kept local
 maps/
 tools/bin/
+
+# Scratch work (benchmarks, spikes)
+.dev-temp/

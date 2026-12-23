@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:backtrack/core/elevation.dart';
 import 'package:backtrack/core/geo.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -34,7 +36,8 @@ void main() {
       final s = elevationStats(walk(alts));
       expect(s.gainM, closeTo(50, 3));
       expect(s.lossM, closeTo(20, 3));
-      expect(s.maxM, closeTo(150, 1));
+      // A knife-edge top is rounded by a metre or two; real tops are not.
+      expect(s.maxM, closeTo(150, 2));
       expect(s.minM, closeTo(100, 1));
     });
 
@@ -44,6 +47,49 @@ void main() {
       final s = elevationStats(walk(alts));
       expect(s.gainM, lessThan(4));
       expect(s.lossM, lessThan(4));
+    });
+
+    test('a GPS altitude glitch is not a hill (real case: +100 m)', () {
+      // Flat walk; for 30 m of it the phone reports 70-104 m too high.
+      final alts = [
+        for (var i = 0; i < 600; i++)
+          169 + (i >= 300 && i < 330 ? 104 - (i - 300) * 1.1 : 0.0),
+      ];
+      final s = elevationStats(walk(alts));
+      expect(s.gainM, 0);
+      expect(s.lossM, 0);
+      expect(s.maxM, closeTo(169, 1));
+      expect(currentAltitude(walk(alts.sublist(0, 320))), closeTo(169, 1));
+    });
+
+    test('steep mountain slope is kept: 30 % up 300 m, then down', () {
+      final alts = [
+        for (var i = 0; i <= 1000; i++) 100 + i * 0.3,
+        for (var i = 1; i <= 1000; i++) 400 - i * 0.3,
+      ];
+      final s = elevationStats(walk(alts));
+      expect(s.gainM, closeTo(300, 10));
+      expect(s.lossM, closeTo(300, 10));
+      expect(s.maxM, closeTo(400, 10));
+    });
+
+    test('rolling 20 m hills count in full', () {
+      final alts = [
+        for (var i = 0; i <= 5000; i++)
+          110 - 10 * math.cos(i / 500 * 2 * math.pi),
+      ];
+      final s = elevationStats(walk(alts));
+      expect(s.gainM, closeTo(200, 10));
+      expect(s.lossM, closeTo(200, 10));
+    });
+
+    test('slow GPS wander of +-2 m on flat ground is not climbing', () {
+      final alts = [
+        for (var i = 0; i < 3000; i++) 100 + 2 * math.sin(i / 150),
+      ];
+      final s = elevationStats(walk(alts));
+      expect(s.gainM, 0);
+      expect(s.lossM, 0);
     });
 
     test('gaps in altitude are skipped', () {

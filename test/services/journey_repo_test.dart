@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:backtrack/core/geo.dart';
 import 'package:backtrack/services/journey_repo.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -133,5 +135,31 @@ void main() {
       () => repo.save(name: 'x', categoryId: cats.first.id, points: walk(0)),
       throwsArgumentError,
     );
+  });
+
+  test('opening a version 1 database refreshes altitude figures only',
+      () async {
+    final dir = Directory.systemTemp.createTempSync('bt_db');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final path = '${dir.path}/journeys.db';
+    var r = await JourneyRepo.open(path, factory: databaseFactoryFfi);
+    final cat = (await r.categories()).first.id;
+    final id = await r.save(
+        name: 'Old', categoryId: cat, points: walk(500, climbPerM: 0.1));
+    await r.close();
+    // Make it look like the old app wrote it, with wrong figures.
+    final raw = await databaseFactoryFfi.openDatabase(path);
+    await raw.update('journeys', {'gain_m': 216.0, 'max_alt_m': 275.0});
+    await raw.setVersion(1);
+    await raw.close();
+
+    r = await JourneyRepo.open(path, factory: databaseFactoryFfi);
+    final j = (await r.journey(id))!;
+    expect(j.gainM, closeTo(50, 4));
+    expect(j.maxAltM, closeTo(150, 3));
+    expect(j.name, 'Old');
+    expect(j.distanceM, closeTo(500, 1));
+    expect((await r.points(id)).length, 101);
+    await r.close();
   });
 }

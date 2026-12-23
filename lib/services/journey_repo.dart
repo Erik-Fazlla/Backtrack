@@ -87,7 +87,7 @@ class JourneyRepo {
     final db = await (factory ?? databaseFactory).openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 1,
+        version: 2,
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
         onCreate: (db, _) async {
           await db.execute('''
@@ -126,9 +126,32 @@ class JourneyRepo {
           }
           await b.commit(noResult: true);
         },
+        onUpgrade: (db, from, _) async {
+          // v2: better altitude maths. Points are untouched; only the
+          // climb/descent/highest/lowest worked out from them are refreshed.
+          if (from < 2) await _recomputeElevation(db);
+        },
       ),
     );
     return JourneyRepo._(db);
+  }
+
+  static Future<void> _recomputeElevation(Database db) async {
+    for (final j in await db.query('journeys', columns: ['id'])) {
+      final id = j['id'] as int;
+      final e = elevationStats(await _pointsOf(db, id));
+      await db.update(
+        'journeys',
+        {
+          'gain_m': e.gainM,
+          'loss_m': e.lossM,
+          'max_alt_m': e.maxM,
+          'min_alt_m': e.minM,
+        },
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+    }
   }
 
   Future<void> close() => _db.close();
@@ -262,8 +285,11 @@ class JourneyRepo {
     return rows.map(Journey._from).toList();
   }
 
-  Future<List<TrackPoint>> points(int journeyId) async => [
-        for (final r in await _db.query('points',
+  Future<List<TrackPoint>> points(int journeyId) => _pointsOf(_db, journeyId);
+
+  static Future<List<TrackPoint>> _pointsOf(
+          DatabaseExecutor db, int journeyId) async => [
+        for (final r in await db.query('points',
             where: 'journey_id = ?', whereArgs: [journeyId], orderBy: 'seq'))
           TrackPoint(
             lat: r['lat'] as double,
