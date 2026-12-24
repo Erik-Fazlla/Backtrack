@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter_map/flutter_map.dart';
 import 'package:vibration/vibration.dart';
 
 import '../../app_services.dart';
@@ -10,12 +9,11 @@ import '../../core/geo.dart';
 import '../../core/kalman.dart';
 import '../../core/point_filter.dart';
 import '../../core/trail_guide.dart';
-import '../../services/app_settings.dart';
 import '../../services/display_trail.dart';
 import '../journeys/format.dart';
-import '../map/base_map.dart';
-import '../map/heading_beam.dart';
 import '../map/map_compass.dart';
+import '../map/map_geometry.dart';
+import '../map/trail_view.dart';
 
 /// Follow a trail back to its start (or on to its end): your live position
 /// on the trail, an arrow along the path, distance left, progress, and a
@@ -49,7 +47,10 @@ class _FollowScreenState extends State<FollowScreen> {
   final _monitor = OffTrailMonitor();
   final _filter = PointFilter();
   final _smoother = PositionSmoother();
-  final _map = MapController();
+  final _map = TrailViewController();
+
+  /// Keeps the same native map when full screen is switched on and off.
+  final _mapKey = GlobalKey(debugLabel: 'follow map');
   StreamSubscription<TrackPoint>? _sub;
 
   late bool _towardStart = widget.towardStart;
@@ -80,6 +81,7 @@ class _FollowScreenState extends State<FollowScreen> {
   @override
   void dispose() {
     _sub?.cancel();
+    _map.dispose();
     super.dispose();
   }
 
@@ -103,7 +105,7 @@ class _FollowScreenState extends State<FollowScreen> {
       _arrived = arrived;
     });
     if (_follow) {
-      _map.move(toLatLng(me), math.max(_map.camera.zoom, 16));
+      _map.move(me, zoom: math.max(_map.zoom ?? 15, 15), animate: true);
     }
   }
 
@@ -213,89 +215,27 @@ class _FollowScreenState extends State<FollowScreen> {
   Widget _mapArea(BuildContext context, {required double topInset}) {
     final maps = widget.services.maps;
     final settings = widget.services.settings;
-    final trail = _shown.map(toLatLng).toList();
     final cs = Theme.of(context).colorScheme;
     return Stack(
       children: [
-        ListenableBuilder(
-          listenable: Listenable.merge([?maps, ?settings]),
-          builder: (context, _) => FlutterMap(
-            mapController: _map,
-            options: MapOptions(
-              initialCameraFit: CameraFit.bounds(
-                bounds: LatLngBounds.fromPoints(trail),
-                padding: const EdgeInsets.all(48),
-                maxZoom: 18,
-              ),
-              maxZoom: maxMapZoom,
-              backgroundColor: cs.surfaceContainerLow,
-              interactionOptions: const InteractionOptions(
-                flags: InteractiveFlag.all,
-              ),
-              onPositionChanged: (camera, hasGesture) {
-                if (hasGesture && _follow) {
-                  setState(() => _follow = false);
-                }
-              },
-            ),
-            children: [
-              ...baseMapLayers(
-                offlineTiles: maps?.provider,
-                style: settings?.mapStyle ?? MapStyle.light,
-                showTiles: widget.services.showTiles,
-              ),
-              PolylineLayer(
-                polylines: [
-                  Polyline(points: trail, color: Colors.white, strokeWidth: 9),
-                  Polyline(points: trail, color: widget.color, strokeWidth: 6),
-                ],
-              ),
-              if (_me != null && widget.services.heading?.heading != null)
-                MarkerLayer(
-                  markers: [
-                    Marker(
-                      point: toLatLng(_me!),
-                      width: 140,
-                      height: 140,
-                      child: HeadingBeam(
-                        headingDeg: widget.services.heading!.heading!,
-                        accuracyDeg: widget.services.heading!.accuracyDeg,
-                      ),
-                    ),
-                  ],
-                ),
-              MarkerLayer(
-                markers: [
-                  Marker(
-                    point: trail.first,
-                    width: 26,
-                    height: 26,
-                    child: const MapDot(
-                      color: Color(0xFF2E9E4F),
-                      icon: Icons.flag,
-                    ),
-                  ),
-                  Marker(
-                    point: trail.last,
-                    width: 26,
-                    height: 26,
-                    child: const MapDot(
-                      color: Color(0xFF34495E),
-                      icon: Icons.sports_score,
-                    ),
-                  ),
-                  if (_me != null)
-                    Marker(
-                      point: toLatLng(_me!),
-                      width: 22,
-                      height: 22,
-                      child: const MapDot(color: Color(0xFF1E6FE8)),
-                    ),
-                ],
-              ),
-              if (widget.services.showTiles || maps?.provider != null)
-                mapAttribution(),
-            ],
+        Positioned.fill(
+          child: TrailView(
+            key: _mapKey,
+            controller: _map,
+            points: _shown,
+            color: widget.color,
+            lineWidth: 6,
+            maps: maps,
+            settings: settings,
+            showTiles: widget.services.showTiles,
+            initial: (size) => fitView(_shown,
+                width: size.width, height: size.height, maxZoom: 17),
+            me: _me,
+            heading: widget.services.heading,
+            endPin: TrailPin.finish,
+            onUserMove: () {
+              if (_follow) setState(() => _follow = false);
+            },
           ),
         ),
         if (_offTrail)
@@ -336,7 +276,7 @@ class _FollowScreenState extends State<FollowScreen> {
             heroTag: 'follow_me',
             onPressed: () {
               setState(() => _follow = true);
-              if (_me != null) _map.move(toLatLng(_me!), 17);
+              if (_me != null) _map.move(_me!, zoom: 16, animate: true);
             },
             child: Icon(_follow ? Icons.my_location : Icons.location_searching),
           ),

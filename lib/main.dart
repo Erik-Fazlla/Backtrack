@@ -58,7 +58,7 @@ Future<void> main() async {
   // If the app was killed mid-recording, pick the trail back up.
   await recorder.restore();
   final last = recorder.points.isEmpty ? null : recorder.points.last;
-  await maps.useFor(last?.lat, last?.lon);
+  maps.useFor(last?.lat, last?.lon);
   runApp(
     BacktrackApp(
       services: AppServices(

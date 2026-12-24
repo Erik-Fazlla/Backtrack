@@ -1,15 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
-import 'package:flutter_map/flutter_map.dart';
-import 'package:latlong2/latlong.dart';
-import 'package:vector_map_tiles_pmtiles/vector_map_tiles_pmtiles.dart';
 
 import '../../core/geo.dart';
 import '../../services/app_settings.dart';
 import '../../services/heading_service.dart';
-import '../map/base_map.dart';
-import '../map/heading_beam.dart';
+import '../../services/offline_maps.dart';
 import '../map/map_compass.dart';
+import '../map/map_geometry.dart';
+import '../map/trail_view.dart';
 
 /// Real map with the trail drawn on top.
 ///
@@ -24,27 +22,22 @@ class TrailMap extends StatefulWidget {
     required this.current,
     required this.recording,
     this.showTiles = true,
-    this.offlineTiles,
-    this.offlineMaxZoom = 15,
-    this.style = MapStyle.light,
+    this.maps,
+    this.settings,
     this.heading,
-    this.turnWithMeEnabled = false,
     this.controlsTop = 12,
     this.controlsBottom = 12,
   });
 
   /// Compass sensor: orange beam on the dot, turn-with-me.
   final HeadingService? heading;
-  final bool turnWithMeEnabled;
 
   /// Space to keep clear for overlays (full-screen mode).
   final double controlsTop;
   final double controlsBottom;
 
-  /// Offline map for the current region, or null.
-  final PmTilesVectorTileProvider? offlineTiles;
-  final int offlineMaxZoom;
-  final MapStyle style;
+  final OfflineMaps? maps;
+  final AppSettings? settings;
 
   final List<TrackPoint> points;
   final TrackPoint? current;
@@ -54,8 +47,6 @@ class TrailMap extends StatefulWidget {
   final bool showTiles;
 
   static const trailColor = Color(0xFFFF6B00);
-  static const startColor = Color(0xFF2E9E4F);
-  static const meColor = Color(0xFF1E6FE8);
 
   @override
   State<TrailMap> createState() => _TrailMapState();
@@ -63,8 +54,7 @@ class TrailMap extends StatefulWidget {
 
 class _TrailMapState extends State<TrailMap>
     with SingleTickerProviderStateMixin {
-  final _map = MapController();
-  bool _ready = false;
+  final _map = TrailViewController();
 
   // Smooth motion: GPS gives one fix per second. Between fixes we move the
   // dot along the GPS heading at the GPS speed (display only, never saved),
@@ -87,7 +77,7 @@ class _TrailMapState extends State<TrailMap>
       return; // standing still: no repaint
     }
     setState(() => _display = d);
-    if (_ready && _follow) _map.move(_ll(d), _map.camera.zoom);
+    if (_follow) _map.move(d);
   }
 
   void _syncTicker() {
@@ -109,16 +99,13 @@ class _TrailMapState extends State<TrailMap>
   @override
   void dispose() {
     _ticker.dispose();
+    _map.dispose();
     super.dispose();
   }
 
   /// True while the camera follows the blue dot. Turns off when the
   /// user pans; the "locate" button turns it back on.
   bool _follow = true;
-
-  static const _athens = LatLng(37.9838, 23.7275);
-
-  LatLng _ll(TrackPoint p) => LatLng(p.lat, p.lon);
 
   @override
   void didUpdateWidget(TrailMap old) {
@@ -129,138 +116,66 @@ class _TrailMapState extends State<TrailMap>
       _display = widget.current;
     }
     _syncTicker();
-    if (!_ready) return;
     if (old.recording && !widget.recording) {
       _fitTrail();
     } else if (widget.recording && _follow && _display != null) {
-      _map.move(_ll(_display!), _map.camera.zoom);
+      _map.move(_display!);
     }
   }
 
   void _fitTrail() {
-    final pts = widget.points.map(_ll).toList();
-    if (pts.length < 2) {
-      if (pts.isNotEmpty) _map.move(pts.first, 18);
-      return;
+    final pts = widget.points;
+    if (pts.length > 1) {
+      _map.fit(pts, animate: true);
+    } else if ((pts.firstOrNull ?? widget.current) case final p?) {
+      _map.move(p, zoom: 17, animate: true);
     }
-    _map.fitCamera(CameraFit.bounds(
-      bounds: LatLngBounds.fromPoints(pts),
-      padding: const EdgeInsets.all(48),
-      maxZoom: 19,
-    ));
+  }
+
+  /// Where the map opens: a finished trail whole, else you, else Athens.
+  MapView _initial(Size size) {
+    final pts = widget.points;
+    if (!widget.recording && pts.length > 1) {
+      return fitView(pts, width: size.width, height: size.height);
+    }
+    final at = widget.current ?? pts.firstOrNull;
+    return at == null
+        ? (lat: 37.9838, lon: 23.7275, zoom: 11, bearing: 0)
+        : (lat: at.lat, lon: at.lon, zoom: 16, bearing: 0);
   }
 
   void _recenter() {
     setState(() => _follow = true);
     final c = widget.current ??
         (widget.points.isEmpty ? null : widget.points.last);
-    if (c != null) _map.move(_ll(c), _map.camera.zoom < 16 ? 17 : _map.camera.zoom);
+    if (c == null) return;
+    final z = _map.zoom ?? 16;
+    _map.move(c, zoom: z < 15 ? 16 : z);
   }
 
   @override
   Widget build(BuildContext context) {
-    final pts = widget.points.map(_ll).toList();
     final me = widget.recording ? (_display ?? widget.current) : widget.current;
-    // Draw the live tail from the last saved point to the blue dot so the
-    // line keeps up with you between saved points.
-    final line = [
-      ...pts,
-      if (widget.recording && me != null && pts.isNotEmpty) _ll(me),
-    ];
-    final start = pts.isNotEmpty ? pts.first : null;
-    final initial = me != null
-        ? _ll(me)
-        : (start ?? _athens);
-
     return Stack(
       children: [
-        FlutterMap(
-          mapController: _map,
-          options: MapOptions(
-            initialCenter: initial,
-            initialZoom: me != null || start != null ? 17 : 12,
-            maxZoom: maxMapZoom,
-            backgroundColor: Theme.of(context).colorScheme.surfaceContainerLow,
-            // Two-finger twist rotates; the compass button turns it back.
-            interactionOptions: const InteractionOptions(
-              flags: InteractiveFlag.all,
-            ),
-            onMapReady: () {
-              _ready = true;
-              if (!widget.recording && pts.length > 1) _fitTrail();
-            },
-            onPositionChanged: (camera, hasGesture) {
-              if (hasGesture && _follow) setState(() => _follow = false);
+        Positioned.fill(
+          child: TrailView(
+            controller: _map,
+            points: widget.points,
+            color: TrailMap.trailColor,
+            maps: widget.maps,
+            settings: widget.settings,
+            showTiles: widget.showTiles,
+            initial: _initial,
+            live: widget.recording,
+            me: me,
+            showAccuracy: widget.recording,
+            heading: widget.heading,
+            startPin: TrailPin.start,
+            onUserMove: () {
+              if (_follow) setState(() => _follow = false);
             },
           ),
-          children: [
-            ...baseMapLayers(
-              offlineTiles: widget.offlineTiles,
-              style: widget.style,
-              showTiles: widget.showTiles,
-            ),
-            if (me != null && widget.recording)
-              CircleLayer(circles: [
-                CircleMarker(
-                  point: _ll(me),
-                  radius: me.accuracyM,
-                  useRadiusInMeter: true,
-                  color: TrailMap.meColor.withValues(alpha: 0.15),
-                  borderColor: TrailMap.meColor.withValues(alpha: 0.4),
-                  borderStrokeWidth: 1,
-                ),
-              ]),
-            if (line.length > 1)
-              PolylineLayer(polylines: [
-                Polyline(
-                  points: line,
-                  color: Colors.white,
-                  strokeWidth: 8,
-                ),
-                Polyline(
-                  points: line,
-                  color: TrailMap.trailColor,
-                  strokeWidth: 5,
-                ),
-              ]),
-            if (me != null && widget.heading != null)
-              ListenableBuilder(
-                listenable: widget.heading!,
-                builder: (context, _) {
-                  final h = widget.heading!.heading;
-                  if (h == null) return const SizedBox.shrink();
-                  return MarkerLayer(markers: [
-                    Marker(
-                      point: _ll(me),
-                      width: 140,
-                      height: 140,
-                      child: HeadingBeam(
-                        headingDeg: h,
-                        accuracyDeg: widget.heading!.accuracyDeg,
-                      ),
-                    ),
-                  ]);
-                },
-              ),
-            MarkerLayer(markers: [
-              if (start != null)
-                Marker(
-                  point: start,
-                  width: 22,
-                  height: 22,
-                  child: const _Dot(color: TrailMap.startColor),
-                ),
-              if (me != null)
-                Marker(
-                  point: _ll(me),
-                  width: 22,
-                  height: 22,
-                  child: const _Dot(color: TrailMap.meColor),
-                ),
-            ]),
-            if (widget.showTiles || widget.offlineTiles != null)
-              mapAttribution(),
-          ],
         ),
         Positioned(
           right: 12,
@@ -268,7 +183,7 @@ class _TrailMapState extends State<TrailMap>
           child: MapCompass(
             map: _map,
             heading: widget.heading,
-            turnWithMeEnabled: widget.turnWithMeEnabled,
+            turnWithMeEnabled: widget.settings?.turnWithMe ?? false,
           ),
         ),
         Positioned(
@@ -286,19 +201,4 @@ class _TrailMapState extends State<TrailMap>
       ],
     );
   }
-}
-
-class _Dot extends StatelessWidget {
-  const _Dot({required this.color});
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) => DecoratedBox(
-        decoration: BoxDecoration(
-          color: color,
-          shape: BoxShape.circle,
-          border: Border.all(color: Colors.white, width: 3),
-          boxShadow: const [BoxShadow(blurRadius: 4, color: Colors.black26)],
-        ),
-      );
 }

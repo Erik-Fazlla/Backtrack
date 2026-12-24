@@ -6,7 +6,6 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 import '../../app_services.dart';
 import '../../services/app_settings.dart';
 import '../../services/journey_repo.dart';
-import '../map/base_map.dart' show maxMapZoom;
 import '../map/engine_style.dart';
 import 'format.dart';
 import 'journey_3d_screen.dart';

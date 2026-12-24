@@ -2,6 +2,10 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart' show rootBundle;
 
+/// Highest zoom any map in the app shows. Offline files hold z15 detail and
+/// are over-zoomed beyond that.
+const double maxMapZoom = 19;
+
 /// Style for the native map engine (MapLibre): the offline [mapPath] file
 /// when there is one, else OpenStreetMap's online tiles.
 Future<String> engineStyle({
@@ -22,6 +26,11 @@ Future<String> engineStyle({
         },
       },
       'layers': [
+        {
+          'id': 'background',
+          'type': 'background',
+          'paint': {'background-color': dark ? '#1f1f1f' : '#e6e6e6'},
+        },
         {'id': 'osm', 'type': 'raster', 'source': 'osm'},
       ],
     });

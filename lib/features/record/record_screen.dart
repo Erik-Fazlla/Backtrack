@@ -356,6 +356,9 @@ class _RecordScreenState extends State<RecordScreen> {
     return (warm == null || warm.isEmpty) ? null : warm.last;
   }
 
+  /// Keeps the same native map when full screen is switched on and off.
+  final _trailKey = GlobalKey(debugLabel: 'trail');
+
   /// The map with its overlays (GPS pill, hint, full-screen toggle).
   Widget _mapStack(BuildContext context, {required bool full}) {
     final cs = Theme.of(context).colorScheme;
@@ -372,18 +375,16 @@ class _RecordScreenState extends State<RecordScreen> {
               ?svc?.gps,
             ]),
             builder: (context, _) => TrailMap(
-              key: const Key('trail'),
+              key: _trailKey,
               points: _shownStopped ?? pts,
               current: _current,
               recording:
                   rec.state == RecState.recording ||
                   rec.state == RecState.waitingForFix,
               showTiles: widget.showTiles,
-              offlineTiles: widget.maps?.provider,
-              offlineMaxZoom: widget.maps?.active?.maxZoom ?? 15,
-              style: widget.settings?.mapStyle ?? MapStyle.light,
+              maps: widget.maps,
+              settings: widget.settings,
               heading: svc?.heading,
-              turnWithMeEnabled: widget.settings?.turnWithMe ?? false,
               controlsTop: topInset + 52,
               controlsBottom: full ? 12 : 12,
             ),

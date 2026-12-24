@@ -1,0 +1,561 @@
+import 'dart:async';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:maplibre_gl/maplibre_gl.dart';
+
+import '../../core/angles.dart';
+import '../../core/geo.dart';
+import '../../services/app_settings.dart';
+import '../../services/heading_service.dart';
+import '../../services/offline_maps.dart';
+import 'engine_style.dart';
+import 'heading_beam.dart';
+import 'map_geometry.dart';
+
+/// Moves a [TrailView]. Calls made before the map exists set where it opens.
+class TrailViewController {
+  MapLibreMapController? _map;
+  Size _size = Size.zero;
+  MapView? _wanted;
+
+  /// Until then the camera is still on its way to [_wanted], so the next
+  /// call must build on [_wanted], not on where the camera is now.
+  DateTime _arrives = DateTime(0);
+
+  /// Compass direction at the top of the map, degrees.
+  final bearing = ValueNotifier<double>(0);
+
+  /// Fires when the user twists the map by hand.
+  final twisted = ChangeSignal();
+
+  /// Fingers on the map now.
+  int _fingers = 0;
+  bool get twisting => _fingers > 1;
+
+  double? get zoom => _now?.zoom;
+
+  /// Where the map is, or is about to be. Fingers on the map overrule us.
+  MapView? get _now {
+    final at = _map?.cameraPosition;
+    if (at == null || (_fingers == 0 && DateTime.now().isBefore(_arrives))) {
+      return _wanted;
+    }
+    return (
+      lat: at.target.latitude,
+      lon: at.target.longitude,
+      zoom: at.zoom,
+      bearing: at.bearing,
+    );
+  }
+
+  void _go(MapView v, {bool animate = false}) {
+    _wanted = v;
+    _arrives =
+        DateTime.now().add(Duration(milliseconds: animate ? 450 : 150));
+    final map = _map;
+    if (map == null) {
+      bearing.value = v.bearing;
+      return;
+    }
+    final update = CameraUpdate.newCameraPosition(_position(v));
+    unawaited(_quiet(() => animate
+        ? map.animateCamera(update, duration: const Duration(milliseconds: 400))
+        : map.moveCamera(update)));
+  }
+
+  static CameraPosition _position(MapView v) => CameraPosition(
+      target: LatLng(v.lat, v.lon), zoom: v.zoom, bearing: v.bearing);
+
+  void move(TrackPoint to, {double? zoom, bool animate = false}) => _go((
+        lat: to.lat,
+        lon: to.lon,
+        zoom: zoom ?? this.zoom ?? 16,
+        bearing: _now?.bearing ?? bearing.value,
+      ), animate: animate);
+
+  /// Turn the map so [degrees] is up.
+  void rotate(double degrees, {bool animate = false}) {
+    final at = _now;
+    if (at == null) {
+      bearing.value = degrees;
+      return;
+    }
+    _go((lat: at.lat, lon: at.lon, zoom: at.zoom, bearing: degrees),
+        animate: animate);
+  }
+
+  void fit(List<TrackPoint> points,
+      {double padding = 48, double maxZoom = 18, bool animate = false}) {
+    if (points.isEmpty || _size.isEmpty) return;
+    _go(
+        fitView(points,
+            width: _size.width,
+            height: _size.height,
+            padding: padding,
+            maxZoom: maxZoom,
+            bearing: _now?.bearing ?? bearing.value),
+        animate: animate);
+  }
+
+  void _onCamera(CameraPosition p) {
+    if (_map == null) return; // late event from a closed map
+    final before = bearing.value;
+    if ((p.bearing - before).abs() < 0.5) return;
+    bearing.value = p.bearing;
+    if (twisting) twisted.fire();
+  }
+
+  void dispose() {
+    _map = null;
+    bearing.dispose();
+    twisted.dispose();
+  }
+}
+
+/// A [ChangeNotifier] others can fire.
+class ChangeSignal extends ChangeNotifier {
+  void fire() => notifyListeners();
+}
+
+/// The map may be closing or changing style; the next update repairs it.
+Future<void> _quiet<T>(Future<T> Function() call) async {
+  try {
+    await call();
+  } on PlatformException catch (e) {
+    debugPrint('[map] ${e.code} ${e.message}');
+  } on MissingPluginException catch (e) {
+    debugPrint('[map] $e');
+  }
+}
+
+/// Start / end marker.
+enum TrailPin {
+  /// Plain dot, while recording.
+  start(Color(0xFF2E9E4F), null),
+  flag(Color(0xFF2E9E4F), Icons.flag),
+  finish(Color(0xFF34495E), Icons.sports_score);
+
+  const TrailPin(this.color, this.icon);
+  final Color color;
+  final IconData? icon;
+}
+
+/// Native map with one trail on it, its pins, and "you are here" with the
+/// compass beam. Shared by Record, Follow and journey details.
+///
+/// Map: the offline region file when there is one (works with no signal),
+/// else online OpenStreetMap tiles.
+class TrailView extends StatefulWidget {
+  const TrailView({
+    super.key,
+    required this.controller,
+    required this.points,
+    required this.color,
+    required this.maps,
+    required this.settings,
+    required this.showTiles,
+    required this.initial,
+    this.lineWidth = 5,
+    this.live = false,
+    this.me,
+    this.showAccuracy = false,
+    this.heading,
+    this.startPin = TrailPin.flag,
+    this.endPin,
+    this.canRotate = true,
+    this.onUserMove,
+  });
+
+  final TrailViewController controller;
+  final List<TrackPoint> points;
+  final Color color;
+  final double lineWidth;
+
+  /// Still recording: the line keeps up with [me] between saved points.
+  final bool live;
+  final TrackPoint? me;
+  final bool showAccuracy;
+  final HeadingService? heading;
+  final TrailPin startPin;
+  final TrailPin? endPin;
+  final OfflineMaps? maps;
+  final AppSettings? settings;
+
+  /// False in widget tests: they have no native map.
+  final bool showTiles;
+
+  /// Where the map opens, unless the controller was told something else.
+  final MapView Function(Size size) initial;
+  final bool canRotate;
+
+  /// The user dragged or pinched the map.
+  final VoidCallback? onUserMove;
+
+  static const meColor = Color(0xFF1E6FE8);
+
+  @override
+  State<TrailView> createState() => _TrailViewState();
+}
+
+class _TrailViewState extends State<TrailView> {
+  static const _trail = 'trail', _tail = 'tail', _pins = 'pins', _me = 'me';
+  static const _accuracy = 'accuracy';
+  static const _empty = {
+    'type': 'FeatureCollection',
+    'features': <Map<String, dynamic>>[],
+  };
+
+  TrailViewController get _c => widget.controller;
+  (String?, bool)? _styleOf;
+  String? _style;
+  int _styleLoads = 0;
+  bool _ready = false;
+
+  bool _sending = false, _again = false;
+
+  /// What each source holds now. A new style starts with a new, empty map.
+  var _sent = <String, Object?>{};
+  double? _beamDrawn;
+
+  final _downAt = <int, Offset>{};
+  bool _moved = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.maps?.addListener(_restyle);
+    widget.settings?.addListener(_restyle);
+    widget.heading?.addListener(_sync);
+    _restyle();
+  }
+
+  @override
+  void didUpdateWidget(TrailView old) {
+    super.didUpdateWidget(old);
+    if (old.maps != widget.maps) {
+      old.maps?.removeListener(_restyle);
+      widget.maps?.addListener(_restyle);
+    }
+    if (old.settings != widget.settings) {
+      old.settings?.removeListener(_restyle);
+      widget.settings?.addListener(_restyle);
+    }
+    if (old.heading != widget.heading) {
+      old.heading?.removeListener(_sync);
+      widget.heading?.addListener(_sync);
+    }
+    _restyle();
+    _sync();
+  }
+
+  @override
+  void dispose() {
+    widget.maps?.removeListener(_restyle);
+    widget.settings?.removeListener(_restyle);
+    widget.heading?.removeListener(_sync);
+    _ready = false;
+    _c._map = null;
+    _c._fingers = 0;
+    super.dispose();
+  }
+
+  Future<void> _restyle() async {
+    if (!widget.showTiles) return;
+    final want = (
+      widget.maps?.active?.path,
+      widget.settings?.mapStyle == MapStyle.dark,
+    );
+    if (want == _styleOf) return;
+    _styleOf = want;
+    final style = await engineStyle(mapPath: want.$1, dark: want.$2);
+    if (!mounted || want != _styleOf) return;
+    setState(() {
+      _style = style;
+      _ready = false;
+    });
+  }
+
+  static String _hex(Color c) =>
+      '#${(c.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';
+
+  Future<void> _onStyleLoaded() async {
+    final map = _c._map;
+    if (map == null) return;
+    final mine = ++_styleLoads;
+    final ratio = MediaQuery.devicePixelRatioOf(context);
+    _ready = false;
+    await _quiet<void>(() async {
+      for (final s in [_accuracy, _trail, _tail, _pins, _me]) {
+        await map.addGeoJsonSource(s, _empty);
+      }
+      final me = _hex(TrailView.meColor);
+      await map.addFillLayer(_accuracy, 'accuracy-fill',
+          FillLayerProperties(fillColor: me, fillOpacity: 0.15),
+          enableInteraction: false);
+      await map.addLineLayer(_accuracy, 'accuracy-edge',
+          LineLayerProperties(lineColor: me, lineOpacity: 0.4, lineWidth: 1),
+          enableInteraction: false);
+      // White edges first, so the live end never cuts across the line.
+      for (final edge in [true, false]) {
+        for (final s in [_trail, _tail]) {
+          await map.addLineLayer(
+              s,
+              '$s-${edge ? 'edge' : 'line'}',
+              LineLayerProperties(
+                lineColor: edge ? '#FFFFFF' : _hex(widget.color),
+                lineWidth: widget.lineWidth + (edge ? 3 : 0),
+                lineCap: 'round',
+                lineJoin: 'round',
+              ),
+              enableInteraction: false);
+        }
+      }
+      for (final p in TrailPin.values) {
+        if (p.icon case final icon?) {
+          await map.addImage('pin-${p.name}', await _iconImage(icon, ratio),
+              false, ratio);
+        }
+      }
+      _beamDrawn = null;
+      await _drawBeam(map, ratio);
+      await map.addSymbolLayer(
+          _me,
+          'me-beam',
+          const SymbolLayerProperties(
+            iconImage: 'beam',
+            iconRotate: ['get', 'heading'],
+            iconRotationAlignment: 'map',
+            iconAllowOverlap: true,
+            iconIgnorePlacement: true,
+          ),
+          filter: ['has', 'heading'],
+          enableInteraction: false);
+      await map.addCircleLayer(
+          _pins,
+          'pins-dot',
+          const CircleLayerProperties(
+            circleColor: ['get', 'color'],
+            circleRadius: ['get', 'radius'],
+            circleStrokeColor: '#FFFFFF',
+            circleStrokeWidth: 3,
+          ),
+          enableInteraction: false);
+      await map.addSymbolLayer(
+          _pins,
+          'pins-icon',
+          const SymbolLayerProperties(
+            iconImage: ['get', 'icon'],
+            iconAllowOverlap: true,
+            iconIgnorePlacement: true,
+          ),
+          filter: ['has', 'icon'],
+          enableInteraction: false);
+      await map.addCircleLayer(
+          _me,
+          'me-dot',
+          CircleLayerProperties(
+            circleColor: me,
+            circleRadius: 8,
+            circleStrokeColor: '#FFFFFF',
+            circleStrokeWidth: 3,
+          ),
+          enableInteraction: false);
+    });
+    if (!mounted || mine != _styleLoads) return;
+    _sent = {};
+    _ready = true;
+    await _sync();
+  }
+
+  static Future<Uint8List> _image(
+      double side, double ratio, void Function(Canvas, Size) paint) async {
+    final rec = ui.PictureRecorder();
+    final canvas = Canvas(rec)..scale(ratio);
+    paint(canvas, Size.square(side));
+    final px = (side * ratio).round();
+    final picture = rec.endRecording();
+    final image = await picture.toImage(px, px);
+    final data = await image.toByteData(format: ui.ImageByteFormat.png);
+    image.dispose();
+    picture.dispose();
+    return data!.buffer.asUint8List();
+  }
+
+  static Future<Uint8List> _iconImage(IconData icon, double ratio) =>
+      _image(14, ratio, (canvas, _) {
+        TextPainter(
+          textDirection: TextDirection.ltr,
+          text: TextSpan(
+            text: String.fromCharCode(icon.codePoint),
+            style: TextStyle(
+              fontSize: 14,
+              height: 1,
+              color: Colors.white,
+              fontFamily: icon.fontFamily,
+              package: icon.fontPackage,
+            ),
+          ),
+        )
+          ..layout()
+          ..paint(canvas, Offset.zero);
+      });
+
+  /// The beam is wider when the compass is less sure. Steps of 10 degrees.
+  Future<void> _drawBeam(MapLibreMapController map, double ratio) async {
+    final width =
+        (beamWidthDeg(widget.heading?.accuracyDeg) / 10).round() * 10.0;
+    if (width == _beamDrawn) return;
+    _beamDrawn = width;
+    await map.addImage(
+        'beam',
+        await _image(140, ratio, (c, s) => paintHeadingBeam(c, s, width)),
+        false,
+        ratio);
+  }
+
+  /// Send what changed. One round at a time; changes meanwhile make one more.
+  Future<void> _sync() async {
+    if (_sending) {
+      _again = true;
+      return;
+    }
+    _sending = true;
+    try {
+      do {
+        _again = false;
+        final map = _c._map;
+        if (!mounted || !_ready || map == null) return;
+        await _quiet(() => _send(map));
+      } while (_again);
+    } finally {
+      _sending = false;
+    }
+  }
+
+  Future<void> _send(MapLibreMapController map) async {
+    final w = widget;
+    final pts = w.points, me = w.me;
+    final ratio = MediaQuery.devicePixelRatioOf(context);
+
+    final sent = _sent;
+    Future<void> put(
+        String source, Object? key, Map<String, dynamic> Function() data) async {
+      if (sent.containsKey(source) && sent[source] == key) return;
+      await map.setGeoJsonSource(source, data());
+      sent[source] = key;
+    }
+
+    final settled = w.live ? settledCount(pts.length) : pts.length;
+    await put(
+        _trail,
+        w.live ? (settled, settled == 0 ? null : pts.first) : (pts, settled),
+        () => lineGeoJson(pts.sublist(0, settled)));
+    await put(
+        _tail,
+        w.live ? (pts.length, pts.firstOrNull, me) : null,
+        () => lineGeoJson([
+              if (w.live) ...pts.skip(math.max(0, settled - 1)),
+              if (w.live && me != null && pts.isNotEmpty) me,
+            ]));
+
+    final end = w.endPin;
+    final last = end == null ? null : pts.lastOrNull;
+    await put(
+        _pins,
+        (pts.firstOrNull, last, w.startPin, end),
+        () => featureCollection([
+              if (pts.isNotEmpty) _pin(pts.first, w.startPin),
+              if (last != null) _pin(last, end!),
+            ]));
+
+    final sure = w.showAccuracy ? me : null;
+    await put(_accuracy, sure, () => accuracyGeoJson(sure));
+
+    final heading = w.heading?.heading;
+    if (heading != null) await _drawBeam(map, ratio);
+    await put(
+        _me,
+        (me, heading),
+        () => featureCollection([
+              if (me != null) pointFeature(me, {'heading': ?heading}),
+            ]));
+  }
+
+  static Map<String, dynamic> _pin(TrackPoint p, TrailPin pin) =>
+      pointFeature(p, {
+        'color': _hex(pin.color),
+        'radius': pin.icon == null ? 8 : 10,
+        if (pin.icon != null) 'icon': 'pin-${pin.name}',
+      });
+
+  void _onDown(PointerDownEvent e) {
+    if (_downAt.isEmpty) _moved = false;
+    _downAt[e.pointer] = e.localPosition;
+    _c._fingers = _downAt.length;
+  }
+
+  void _onMove(PointerMoveEvent e) {
+    final from = _downAt[e.pointer];
+    if (_moved || from == null) return;
+    if ((e.localPosition - from).distance < kTouchSlop) return;
+    _moved = true;
+    widget.onUserMove?.call();
+  }
+
+  void _onUp(PointerEvent e) {
+    _downAt.remove(e.pointer);
+    _c._fingers = _downAt.length;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final background = Theme.of(context).colorScheme.surfaceContainerLow;
+    return LayoutBuilder(builder: (context, box) {
+      _c._size = box.biggest;
+      final style = _style;
+      return Listener(
+        onPointerDown: _onDown,
+        onPointerMove: _onMove,
+        onPointerUp: _onUp,
+        onPointerCancel: _onUp,
+        child: ColoredBox(
+          color: background,
+          child: style == null
+              ? const SizedBox.expand()
+              : MapLibreMap(
+                  styleString: style,
+                  initialCameraPosition: TrailViewController._position(
+                      _c._wanted ??= widget.initial(box.biggest)),
+                  minMaxZoomPreference:
+                      const MinMaxZoomPreference(null, maxMapZoom),
+                  trackCameraPosition: true,
+                  tiltGesturesEnabled: false,
+                  rotateGesturesEnabled: widget.canRotate,
+                  compassEnabled: false,
+                  annotationOrder: const [],
+                  foregroundLoadColor: background,
+                  attributionButtonPosition:
+                      AttributionButtonPosition.bottomLeft,
+                  // The map wins drags over a scrolling page around it.
+                  gestureRecognizers: {
+                    Factory<OneSequenceGestureRecognizer>(
+                        EagerGestureRecognizer.new),
+                  },
+                  onMapCreated: (c) {
+                    _c._map = c;
+                    // Asked to move while the map was being created.
+                    if (_c._wanted case final v?) _c._go(v);
+                  },
+                  onCameraMove: _c._onCamera,
+                  onStyleLoadedCallback: _onStyleLoaded,
+                ),
+        ),
+      );
+    });
+  }
+}

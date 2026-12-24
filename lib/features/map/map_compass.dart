@@ -1,10 +1,9 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter_map/flutter_map.dart';
 
 import '../../services/heading_service.dart';
+import 'trail_view.dart';
 
 /// Compass button for a rotatable map.
 /// - Hidden while the map faces north (unless turn-with-me is available).
@@ -20,7 +19,7 @@ class MapCompass extends StatefulWidget {
     required this.turnWithMeEnabled,
   });
 
-  final MapController map;
+  final TrailViewController map;
   final HeadingService? heading;
   final bool turnWithMeEnabled;
 
@@ -29,28 +28,26 @@ class MapCompass extends StatefulWidget {
 }
 
 class _MapCompassState extends State<MapCompass> {
-  StreamSubscription<MapEvent>? _events;
-  double _rotation = 0;
+  /// Degrees the map is turned; the needle shows where north went.
+  double get _rotation {
+    final r = -widget.map.bearing.value % 360;
+    return r > 180 ? r - 360 : r;
+  }
   bool _turnWithMe = false;
 
   @override
   void initState() {
     super.initState();
-    // Map may not be ready on the first frame.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _events = widget.map.mapEventStream.listen((e) {
-        final r = e.camera.rotation;
-        if ((r - _rotation).abs() > 0.5) setState(() => _rotation = r);
-        // A manual twist ends turn-with-me (our own rotate() calls don't).
-        if (_turnWithMe &&
-            e is MapEventRotate &&
-            e.source != MapEventSource.mapController) {
-          setState(() => _turnWithMe = false);
-        }
-      });
-    });
+    widget.map.bearing.addListener(_onTurned);
+    widget.map.twisted.addListener(_onTwisted);
     widget.heading?.addListener(_onHeading);
+  }
+
+  void _onTurned() => setState(() {});
+
+  /// A manual twist ends turn-with-me.
+  void _onTwisted() {
+    if (_turnWithMe) setState(() => _turnWithMe = false);
   }
 
   @override
@@ -65,17 +62,17 @@ class _MapCompassState extends State<MapCompass> {
 
   @override
   void dispose() {
-    _events?.cancel();
+    widget.map.bearing.removeListener(_onTurned);
+    widget.map.twisted.removeListener(_onTwisted);
     widget.heading?.removeListener(_onHeading);
     super.dispose();
   }
 
   void _onHeading() {
     final h = widget.heading?.heading;
-    if (!_turnWithMe || h == null) return;
-    try {
-      widget.map.rotate(-h);
-    } catch (_) {/* map not ready */}
+    // Two fingers down: the user is zooming or twisting; let them.
+    if (!_turnWithMe || h == null || widget.map.twisting) return;
+    widget.map.rotate(h);
   }
 
   void _setTurnWithMe(bool on) {
@@ -83,17 +80,15 @@ class _MapCompassState extends State<MapCompass> {
     if (on) {
       _onHeading();
     } else {
-      try {
-        widget.map.rotate(0);
-      } catch (_) {}
+      widget.map.rotate(0, animate: true);
     }
   }
 
   void _tap() {
     if (_turnWithMe) {
       _setTurnWithMe(false);
-    } else if (_rotation.abs() % 360 > 0.5) {
-      widget.map.rotate(0);
+    } else if (_rotation.abs() > 0.5) {
+      widget.map.rotate(0, animate: true);
     } else if (widget.turnWithMeEnabled && widget.heading?.heading != null) {
       _setTurnWithMe(true);
     }
@@ -101,7 +96,7 @@ class _MapCompassState extends State<MapCompass> {
 
   @override
   Widget build(BuildContext context) {
-    final rotated = _rotation.abs() % 360 > 0.5;
+    final rotated = _rotation.abs() > 0.5;
     if (!rotated && !_turnWithMe && !widget.turnWithMeEnabled) {
       return const SizedBox.shrink();
     }

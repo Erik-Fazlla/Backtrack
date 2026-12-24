@@ -1,15 +1,14 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_map/flutter_map.dart';
 
 import '../../app_services.dart';
 import '../../core/elevation.dart';
 import '../../core/geo.dart';
-import '../../services/app_settings.dart';
 import '../../services/display_trail.dart';
 import '../../services/ground_altitude.dart';
 import '../../services/journey_repo.dart';
 import '../follow/follow_screen.dart';
-import '../map/base_map.dart';
+import '../map/map_geometry.dart';
+import '../map/trail_view.dart';
 import 'elevation_chart.dart';
 import 'format.dart';
 import 'journey_3d_screen.dart';
@@ -28,6 +27,8 @@ class JourneyDetailScreen extends StatefulWidget {
 }
 
 class _JourneyDetailScreenState extends State<JourneyDetailScreen> {
+  final _map = TrailViewController();
+
   JourneyRepo get repo => widget.services.repo;
   Journey? _j;
   Category? _cat;
@@ -50,6 +51,7 @@ class _JourneyDetailScreenState extends State<JourneyDetailScreen> {
   @override
   void dispose() {
     widget.services.settings?.removeListener(_reshape);
+    _map.dispose();
     super.dispose();
   }
 
@@ -139,9 +141,7 @@ class _JourneyDetailScreenState extends State<JourneyDetailScreen> {
     }
     final color = colorOf(_cat?.color ?? 0xFFFF6B00);
     final t = Theme.of(context).textTheme;
-    final maps = widget.services.maps;
-    final settings = widget.services.settings;
-    final line = (_shown.length >= 2 ? _shown : _pts).map(toLatLng).toList();
+    final line = _shown.length >= 2 ? _shown : _pts;
 
     return Scaffold(
       appBar: AppBar(
@@ -177,52 +177,20 @@ class _JourneyDetailScreenState extends State<JourneyDetailScreen> {
             height: 280,
             child: line.length < 2
                 ? const SizedBox()
-                : ListenableBuilder(
-                    listenable: Listenable.merge([?maps, ?settings]),
-                    builder: (context, _) => FlutterMap(
-                      options: MapOptions(
-                        initialCameraFit: CameraFit.bounds(
-                          bounds: LatLngBounds.fromPoints(line),
-                          padding: const EdgeInsets.all(32),
-                          maxZoom: 18,
-                        ),
-                        maxZoom: maxMapZoom,
-                        backgroundColor:
-                            Theme.of(context).colorScheme.surfaceContainerLow,
-                        interactionOptions: const InteractionOptions(
-                          flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
-                        ),
-                      ),
-                      children: [
-                        ...baseMapLayers(
-                          offlineTiles: maps?.provider,
-                          style: settings?.mapStyle ?? MapStyle.light,
-                          showTiles: widget.services.showTiles,
-                        ),
-                        PolylineLayer(polylines: [
-                          Polyline(
-                              points: line, color: Colors.white, strokeWidth: 8),
-                          Polyline(points: line, color: color, strokeWidth: 5),
-                        ]),
-                        MarkerLayer(markers: [
-                          Marker(
-                            point: line.first,
-                            width: 24,
-                            height: 24,
-                            child: const MapDot(
-                                color: Color(0xFF2E9E4F), icon: Icons.flag),
-                          ),
-                          Marker(
-                            point: line.last,
-                            width: 24,
-                            height: 24,
-                            child: const MapDot(
-                                color: Color(0xFF34495E),
-                                icon: Icons.sports_score),
-                          ),
-                        ]),
-                      ],
-                    ),
+                : TrailView(
+                    controller: _map,
+                    points: line,
+                    color: color,
+                    maps: widget.services.maps,
+                    settings: widget.services.settings,
+                    showTiles: widget.services.showTiles,
+                    initial: (size) => fitView(line,
+                        width: size.width,
+                        height: size.height,
+                        padding: 32,
+                        maxZoom: 17),
+                    endPin: TrailPin.finish,
+                    canRotate: false,
                   ),
           ),
           Padding(

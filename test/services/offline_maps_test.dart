@@ -12,9 +12,8 @@ void main() {
     final m = OfflineMaps(Directory('${dir.path}/maps'));
     await m.scan();
     expect(m.regions, isEmpty);
-    await m.useFor(37.98, 23.73);
+    m.useFor(37.98, 23.73);
     expect(m.active, isNull);
-    expect(m.provider, isNull);
   });
 
   test('rejects a file that is not .pmtiles', () async {

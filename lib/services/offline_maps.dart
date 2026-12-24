@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:pmtiles/pmtiles.dart';
-import 'package:vector_map_tiles_pmtiles/vector_map_tiles_pmtiles.dart';
 
 import '../core/map_region.dart';
 
@@ -38,13 +37,6 @@ class OfflineMaps extends ChangeNotifier {
   MapRegion? _active;
   MapRegion? get active => _active;
 
-  PmTilesVectorTileProvider? _provider;
-  /// Tile provider for [active], ready to render. Null = no offline map.
-  PmTilesVectorTileProvider? get provider => _provider;
-
-  String? _error;
-  String? get error => _error;
-
   Future<void> scan() async {
     await dir.create(recursive: true);
     final found = <MapRegion>[];
@@ -60,7 +52,6 @@ class OfflineMaps extends ChangeNotifier {
         '${found.map((r) => '${r.name} z${r.maxZoom} ${r.sizeLabel}').toList()}');
     if (_active != null && !found.any((r) => r.path == _active!.path)) {
       _active = null;
-      _provider = null;
     }
     notifyListeners();
   }
@@ -91,24 +82,12 @@ class OfflineMaps extends ChangeNotifier {
     }
   }
 
-  /// Show the best region for this position (loads it if needed).
-  Future<void> useFor(double? lat, double? lon) async {
+  /// Show the best region for this position.
+  void useFor(double? lat, double? lon) {
     final pick = pickRegion(_regions, lat, lon);
-    if (pick?.path == _active?.path && (_provider != null || pick == null)) {
-      return;
-    }
+    if (pick?.path == _active?.path) return;
     _active = pick;
-    _provider = null;
-    _error = null;
-    notifyListeners();
-    if (pick == null) return;
-    try {
-      _provider = await PmTilesVectorTileProvider.fromSource(pick.path);
-      debugPrint('[maps] active ${pick.name} for $lat,$lon (provider ready)');
-    } catch (e) {
-      _error = 'Could not open map ${pick.name}: $e';
-      debugPrint('[maps] ERROR $_error');
-    }
+    debugPrint('[maps] active ${pick?.name} for $lat,$lon');
     notifyListeners();
   }
 
@@ -140,7 +119,6 @@ class OfflineMaps extends ChangeNotifier {
   Future<void> delete(MapRegion r) async {
     if (_active?.path == r.path) {
       _active = null;
-      _provider = null;
     }
     final f = File(r.path);
     if (await f.exists()) await f.delete();
