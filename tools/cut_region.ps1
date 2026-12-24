@@ -15,6 +15,7 @@
 .EXAMPLE
   .\tools\cut_region.ps1 -Country GR -DryRun     # show size only
   .\tools\cut_region.ps1 -Country GR             # greece.pmtiles
+  .\tools\cut_region.ps1 -Country GR -Terrain    # greece-terrain.pmtiles
   .\tools\cut_region.ps1 -Name attica -Bbox "23.3,37.6,24.1,38.4"
 #>
 param(
@@ -24,6 +25,8 @@ param(
   [string]$Bbox,
   [int]$MaxZoom = 15,
   [string]$Build,          # e.g. 20261120; default = newest available
+  # Ground heights (3D view, altitude figures) instead of the drawn map.
+  [switch]$Terrain,
   [switch]$DryRun
 )
 $ErrorActionPreference = 'Stop'
@@ -46,6 +49,11 @@ if ($Country) {
 }
 if (-not $Name -or -not $Bbox) { throw 'Give -Country GR, or -Name and -Bbox.' }
 
+if ($Terrain) {
+  $Name = "$Name-terrain"
+  $MaxZoom = [math]::Min($MaxZoom, 11) # about 30 m; zoom 12 is 3.5x bigger, barely finer
+}
+
 $root = Split-Path -Parent $PSScriptRoot
 $toolDir = Join-Path $root 'tools\bin'
 $mapsDir = Join-Path $root 'maps'
@@ -66,7 +74,7 @@ if (-not (Test-Path $exe)) {
 }
 
 # 2. Newest Protomaps daily build (builds are named YYYYMMDD.pmtiles).
-if (-not $Build) {
+if (-not $Build -and -not $Terrain) {
   for ($i = 0; $i -lt 10 -and -not $Build; $i++) {
     $d = (Get-Date).ToUniversalTime().AddDays(-$i).ToString('yyyyMMdd')
     try {
@@ -76,7 +84,8 @@ if (-not $Build) {
   }
   if (-not $Build) { throw 'No Protomaps build found in the last 10 days.' }
 }
-$src = "https://build.protomaps.com/$Build.pmtiles"
+$src = if ($Terrain) { 'https://download.mapterhorn.com/planet.pmtiles' }
+       else { "https://build.protomaps.com/$Build.pmtiles" }
 $out = Join-Path $mapsDir "$Name.pmtiles"
 
 Write-Host "Region : $Name  bbox=$Bbox  maxzoom=$MaxZoom"

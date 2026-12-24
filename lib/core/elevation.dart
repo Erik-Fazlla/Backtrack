@@ -101,6 +101,57 @@ List<ProfilePoint> _smoothed(List<TrackPoint> pts, {double windowM = 60}) {
   return out;
 }
 
+/// The trail with its altitudes corrected by real [ground] heights (one per
+/// point, null = unknown).
+///
+/// GPS altitude wanders by about 10 m, so inside [trustM] the ground wins.
+/// Beyond that the GPS keeps the rest of the difference: the height file is
+/// too coarse for sharp summits (it cuts them by 10-100 m) and knows no
+/// bridges.
+List<TrackPoint> groundCorrected(List<TrackPoint> pts, List<double?> ground,
+    {double trustM = 12}) {
+  assert(pts.length == ground.length);
+  if (ground.every((g) => g == null)) return pts;
+  // GPS minus ground along the trail, without glitches and jitter.
+  final gap = <ProfilePoint>[];
+  var d = 0.0;
+  final at = <double>[];
+  for (var i = 0; i < pts.length; i++) {
+    if (i > 0) d += distanceBetween(pts[i - 1], pts[i]);
+    at.add(d);
+    final a = pts[i].altitudeM, g = ground[i];
+    if (a != null && g != null) gap.add(ProfilePoint(d, a - g));
+  }
+  final clean = gap.isEmpty ? gap : _despiked(gap);
+  final out = <TrackPoint>[];
+  var lo = 0, hi = 0;
+  for (var i = 0; i < pts.length; i++) {
+    final g = ground[i];
+    if (g == null) {
+      out.add(pts[i]);
+      continue;
+    }
+    while (hi < clean.length && clean[hi].distanceM <= at[i] + 30) {
+      hi++;
+    }
+    while (lo < hi && clean[lo].distanceM < at[i] - 30) {
+      lo++;
+    }
+    var extra = 0.0;
+    if (hi > lo) {
+      final near = [for (var k = lo; k < hi; k++) clean[k].altitudeM]..sort();
+      final m = near[near.length ~/ 2];
+      extra = m > trustM
+          ? m - trustM
+          : m < -trustM
+              ? m + trustM
+              : 0;
+    }
+    out.add(pts[i].withAltitude(g + extra));
+  }
+  return out;
+}
+
 /// Total climb and descent, measured from each low point to the next high
 /// point and back. Swings smaller than [thresholdM] are GPS wander, not
 /// hills, and are ignored; bigger ones count in full.

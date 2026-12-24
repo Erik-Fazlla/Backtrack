@@ -136,4 +136,57 @@ void main() {
       expect(currentGrade(walk(List.filled(100, null))), isNull);
     });
   });
+
+  group('ground heights', () {
+    // 2 km walk, a point every 5 m.
+    List<TrackPoint> walk(double Function(double m) gps) => [
+          for (var i = 0; i <= 400; i++)
+            TrackPoint(
+              lat: 38 + i * 5 / 111195,
+              lon: 23,
+              accuracyM: 5,
+              altitudeM: gps(i * 5.0),
+              time: DateTime.utc(2026).add(Duration(seconds: i * 4)),
+            ),
+        ];
+    List<double> ground(double Function(double m) g) =>
+        [for (var i = 0; i <= 400; i++) g(i * 5.0)];
+
+    test('GPS wander on flat ground is no longer climb', () {
+      final pts = walk((m) => 100 + 9 * math.sin(m / 120));
+      expect(elevationStats(pts).gainM, greaterThan(30));
+      final e = elevationStats(groundCorrected(pts, ground((_) => 100)));
+      expect(e.gainM, 0);
+      expect(e.maxM, closeTo(100, 0.1));
+    });
+
+    test('a real hill counts in full', () {
+      double hill(double m) => 100 + 150 * math.sin(m / 2000 * math.pi);
+      final e = elevationStats(groundCorrected(
+          walk((m) => hill(m) + 6 * math.sin(m / 90)), ground(hill)));
+      expect(e.gainM, closeTo(150, 4));
+      expect(e.lossM, closeTo(150, 4));
+    });
+
+    test('a summit the height file cuts off keeps most of its height', () {
+      double real(double m) => 2700 + 200 * (1 - (m - 1000).abs() / 1000);
+      final e = elevationStats(groundCorrected(
+          walk(real), ground((m) => math.min(real(m), 2800))));
+      expect(e.maxM, closeTo(2885, 8));
+    });
+
+    test('no height data: the trail is left alone', () {
+      final pts = walk((_) => 50);
+      expect(groundCorrected(pts, List.filled(pts.length, null)), same(pts));
+    });
+
+    test('points without GPS altitude get the ground height', () {
+      final pts = [
+        for (final p in walk((_) => 0))
+          TrackPoint(lat: p.lat, lon: p.lon, accuracyM: 5, time: p.time)
+      ];
+      final e = elevationStats(groundCorrected(pts, ground((_) => 320)));
+      expect(e.maxM, closeTo(320, 0.1));
+    });
+  });
 }

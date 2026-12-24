@@ -16,8 +16,11 @@ Everything stays on your phone: no account, no cloud, no tracking.
   compass and a direction beam on your position. Full-screen map mode.
 - **Library** of saved journeys with search, sorting and categories
   (Run, Hike, Walk, Bike, Other, plus your own with custom colours).
-- **Map** of all saved journeys; tap a line for its stats.
-- **Elevation**: uphill / downhill totals and an elevation profile.
+- **Map** of all saved journeys; tap a line to highlight it and fade the rest.
+  Where trails overlap, step through them one by one.
+- **3D view** of a journey on the real landscape: turn, tilt and zoom. Offline.
+- **Elevation**: uphill / downhill totals and an elevation profile, corrected
+  with real ground heights when a height file is installed.
 - Optional snap-to-path display.
 
 ## Install
@@ -38,6 +41,9 @@ official `pmtiles` CLI), copy the `.pmtiles` file to the phone, then in
 Backtrack open Settings (gear) -> Offline maps -> Import map file. Without a
 map the trail still records and shows on a plain background.
 
+For the 3D view and accurate altitude, make a height file the same way
+(`cut_region.ps1 -Country GR -Terrain`) and import it too.
+
 ## Build from source
 
 ```
@@ -53,6 +59,9 @@ Flutter 3.44 / Dart 3.12. See [docs/SPEC.md](docs/SPEC.md) for the design and
 
 Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright)
 contributors, tiles by [Protomaps](https://protomaps.com).
+Ground heights © [Mapterhorn](https://mapterhorn.com/attribution).
+Maps drawn by [MapLibre](https://maplibre.org) (BSD). Map labels use Roboto
+(Apache 2.0).
 
 ## License
 

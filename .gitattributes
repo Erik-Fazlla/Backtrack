@@ -1,0 +1,3 @@
+*.pbf binary
+assets/map3d/*.mjs -text
+assets/map3d/*.css -text

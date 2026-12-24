@@ -50,6 +50,9 @@ dependencies:
   vibration: ^3.2.1
   vector_tile: 2.0.1
   flutter_compass: ^0.8.1
+  maplibre_gl: ^0.28.0
+dependency_overrides:
+  archive: ^4.0.7
 
 dev_dependencies:
   flutter_test:
@@ -74,6 +77,10 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+  assets:
+    - assets/map/
+    - assets/map/fonts/Roboto/
+    - assets/map3d/
 
   # To add assets to your application, add an assets section, like this:
   # assets:

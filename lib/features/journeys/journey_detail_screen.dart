@@ -6,11 +6,13 @@ import '../../core/elevation.dart';
 import '../../core/geo.dart';
 import '../../services/app_settings.dart';
 import '../../services/display_trail.dart';
+import '../../services/ground_altitude.dart';
 import '../../services/journey_repo.dart';
 import '../follow/follow_screen.dart';
 import '../map/base_map.dart';
 import 'elevation_chart.dart';
 import 'format.dart';
+import 'journey_3d_screen.dart';
 import 'save_journey_sheet.dart';
 
 /// One saved journey: its line on the map, stats, elevation profile,
@@ -34,6 +36,9 @@ class _JourneyDetailScreenState extends State<JourneyDetailScreen> {
 
   /// What the map draws: snapped to paths when that setting is on.
   List<TrackPoint> _shown = const [];
+
+  /// The trail with real ground heights, for the elevation chart.
+  List<TrackPoint> _heights = const [];
 
   @override
   void initState() {
@@ -64,8 +69,11 @@ class _JourneyDetailScreenState extends State<JourneyDetailScreen> {
       _cat = cats.where((c) => c.id == j?.categoryId).firstOrNull;
       _pts = pts;
       _shown = pts;
+      _heights = pts;
     });
     await _reshape();
+    final ground = await withGround(widget.services, pts);
+    if (ground != null && mounted) setState(() => _heights = ground);
   }
 
   Future<void> _edit() async {
@@ -139,6 +147,19 @@ class _JourneyDetailScreenState extends State<JourneyDetailScreen> {
       appBar: AppBar(
         title: Text(j.name),
         actions: [
+          if (Journey3dScreen.available(widget.services, j))
+            IconButton(
+                tooltip: 'See in 3D',
+                icon: const Icon(Icons.terrain),
+                onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => Journey3dScreen(
+                            services: widget.services,
+                            journey: j,
+                            color: color),
+                      ),
+                    )),
           IconButton(
               tooltip: 'Edit',
               icon: const Icon(Icons.edit_outlined),
@@ -240,7 +261,7 @@ class _JourneyDetailScreenState extends State<JourneyDetailScreen> {
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(8, 8, 20, 8),
-            child: ElevationChart(profile: elevationProfile(_pts), color: color),
+            child: ElevationChart(profile: elevationProfile(_heights), color: color),
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),

@@ -9,6 +9,7 @@ class MapRegion {
     required this.maxLon,
     required this.maxZoom,
     required this.sizeBytes,
+    this.isTerrain = false,
   });
 
   final String name;
@@ -19,6 +20,9 @@ class MapRegion {
   final double maxLon;
   final int maxZoom;
   final int sizeBytes;
+
+  /// Ground heights instead of a drawn map.
+  final bool isTerrain;
 
   bool contains(double lat, double lon) =>
       lat >= minLat && lat <= maxLat && lon >= minLon && lon <= maxLon;

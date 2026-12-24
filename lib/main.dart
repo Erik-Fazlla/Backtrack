@@ -10,6 +10,7 @@ import 'features/journeys/library_screen.dart';
 import 'features/record/record_screen.dart';
 import 'services/app_settings.dart';
 import 'services/gps_monitor.dart';
+import 'services/ground_altitude.dart';
 import 'services/heading_service.dart';
 import 'services/journey_repo.dart';
 import 'services/location_service.dart';
@@ -106,6 +107,10 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   int _tab = 0;
+
+  /// The native map starts the first time the Map tab is opened, not with
+  /// the app.
+  bool _mapOpened = false;
   bool _foreground = true;
 
   @override
@@ -114,6 +119,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     widget.services.recorder.addListener(_syncGps);
     widget.services.settings?.addListener(_onSettings);
+    // A height file may have just been added: check saved altitudes with it.
+    widget.services.maps?.addListener(_correctAltitudes);
+    _correctAltitudes();
     _syncGps();
   }
 
@@ -122,10 +130,24 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     widget.services.recorder.removeListener(_syncGps);
     widget.services.settings?.removeListener(_onSettings);
+    widget.services.maps?.removeListener(_correctAltitudes);
     super.dispose();
   }
 
   void _onSettings() => setState(() {});
+
+  bool _correcting = false;
+  Future<void> _correctAltitudes() async {
+    if (_correcting) return;
+    _correcting = true;
+    try {
+      await correctSavedAltitudes(widget.services);
+    } catch (e) {
+      debugPrint('[ground] $e');
+    } finally {
+      _correcting = false;
+    }
+  }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -170,7 +192,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
             showTiles: s.showTiles,
           ),
           LibraryScreen(services: s),
-          JourneysMapScreen(services: s),
+          _mapOpened ? JourneysMapScreen(services: s) : const SizedBox(),
         ],
       ),
       // Full-screen map on the Record tab hides the tab bar.
@@ -178,7 +200,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           ? null
           : NavigationBar(
               selectedIndex: _tab,
-              onDestinationSelected: (i) => setState(() => _tab = i),
+              onDestinationSelected: (i) => setState(() {
+                _tab = i;
+                _mapOpened |= i == 2;
+              }),
               destinations: const [
                 NavigationDestination(
                   icon: Icon(Icons.fiber_manual_record_outlined),

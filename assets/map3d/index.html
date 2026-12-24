@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>3D journey</title>
+<link rel="stylesheet" href="maplibre-gl.css">
+<style>
+html,body,#map{margin:0;height:100%;background:#cfe3f5;overflow:hidden}
+.dot{width:16px;height:16px;border-radius:50%;border:3px solid #fff;box-shadow:0 1px 5px #0007}
+.maplibregl-ctrl-attrib{font-size:10px}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<script type="module">
+import * as gl from './maplibre-gl.mjs';
+gl.setWorkerUrl(new URL('./maplibre-gl-worker.mjs', location.href).href);
+
+const tell = m => window.Backtrack?.postMessage(JSON.stringify(m));
+const base = location.origin;
+let map, home;
+
+// trail: [[lon,lat],...]; called by the app once the page is up.
+window.showJourney = async ({trail, color, dark, mapMaxZoom, terrainMaxZoom, height}) => {
+  const layers = await (await fetch(`${base}/style/${dark ? 'dark' : 'light'}.json`)).json();
+  const bounds = trail.reduce((b, p) => b.extend(p), new gl.LngLatBounds(trail[0], trail[0]));
+  const firstLabel = layers.findIndex(l => l.type === 'symbol');
+  const firstRoad = layers.findIndex(l => l.id.startsWith('roads_'));
+  const line = id => ({id, type: 'line', source: 'trail', layout: {'line-cap': 'round', 'line-join': 'round'}});
+  layers.splice(firstLabel, 0,
+    {...line('trail-edge'), paint: {'line-color': '#fff', 'line-width': 9}},
+    {...line('trail'), paint: {'line-color': color, 'line-width': 5.5}});
+  layers.splice(firstRoad, 0, {
+    id: 'hills', type: 'hillshade', source: 'hills',
+    paint: {'hillshade-exaggeration': 0.55, 'hillshade-shadow-color': dark ? '#000' : '#4b5a52'},
+  });
+  const dem = {type: 'raster-dem', tiles: [`${base}/terrain/{z}/{x}/{y}`], encoding: 'terrarium',
+    tileSize: 512, maxzoom: terrainMaxZoom, attribution: '© Mapterhorn'};
+  const options = {bounds, fitBoundsOptions: {padding: 60, maxZoom: 15.5}, pitch: 62, bearing: -25};
+  map = new gl.Map({
+    container: 'map', ...options, maxPitch: 80, minZoom: 6, maxZoom: 18,
+    attributionControl: {compact: true},
+    style: {
+      version: 8, glyphs: `${base}/style/fonts/{fontstack}/{range}.pbf`,
+      sources: {
+        protomaps: {type: 'vector', tiles: [`${base}/map/{z}/{x}/{y}`], maxzoom: mapMaxZoom,
+          attribution: '© OpenStreetMap, Protomaps'},
+        ground: dem, hills: {...dem, attribution: ''},
+        trail: {type: 'geojson', data: {type: 'Feature', properties: {}, geometry: {type: 'LineString', coordinates: trail}}},
+      },
+      layers,
+      terrain: {source: 'ground', exaggeration: height ?? 1.5},
+      sky: dark
+        ? {'sky-color': '#0b1626', 'horizon-color': '#24364d', 'fog-color': '#1b2838', 'fog-ground-blend': 0.7}
+        : {'sky-color': '#7db8ec', 'horizon-color': '#dcecf8', 'fog-color': '#e6eef4', 'fog-ground-blend': 0.7},
+    },
+  });
+  const dot = (c, p) => {
+    const e = document.createElement('div');
+    e.className = 'dot'; e.style.background = c;
+    new gl.Marker({element: e}).setLngLat(p).addTo(map);
+  };
+  dot('#2E9E4F', trail[0]);
+  dot('#34495E', trail[trail.length - 1]);
+  map.once('load', () => { home = {center: map.getCenter(), zoom: map.getZoom(), pitch: 62, bearing: -25}; });
+  map.once('idle', () => tell({ready: true}));
+  map.on('error', e => tell({error: String(e.error?.message ?? e)}));
+  window.map = map;
+};
+window.setHeight = x => map?.setTerrain({source: 'ground', exaggeration: x});
+window.resetView = () => home && map.easeTo({...home, duration: 700});
+tell({loaded: true});
+</script>
+</body>
+</html>

@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:backtrack/core/elevation.dart';
 import 'package:backtrack/core/geo.dart';
 import 'package:backtrack/services/journey_repo.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -150,6 +151,7 @@ void main() {
     // Make it look like the old app wrote it, with wrong figures.
     final raw = await databaseFactoryFfi.openDatabase(path);
     await raw.update('journeys', {'gain_m': 216.0, 'max_alt_m': 275.0});
+    await raw.execute('ALTER TABLE journeys DROP COLUMN ground');
     await raw.setVersion(1);
     await raw.close();
 
@@ -160,6 +162,18 @@ void main() {
     expect(j.name, 'Old');
     expect(j.distanceM, closeTo(500, 1));
     expect((await r.points(id)).length, 101);
+
+    // The old file is kept, and still holds what it held.
+    final old = await databaseFactoryFfi.openDatabase('$path.v1.bak');
+    expect((await old.query('journeys')).single['gain_m'], 216.0);
+    await old.close();
+
+    // Ground heights are applied once per journey.
+    expect(await r.withoutGround(), [id]);
+    await r.setGroundElevation(id,
+        const ElevationStats(gainM: 34, lossM: 13, maxM: 195, minM: 168));
+    expect((await r.journey(id))!.gainM, 34);
+    expect(await r.withoutGround(), isEmpty);
     await r.close();
   });
 }

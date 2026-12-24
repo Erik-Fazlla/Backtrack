@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:sqflite/sqflite.dart';
@@ -82,12 +83,35 @@ class JourneyRepo {
     ('Other', 0xFF7F8C8D),
   ];
 
+  static const _version = 3;
+
+  /// Before an app update changes the database, keep a copy of the old one
+  /// next to it (journeys.db.v2.bak), so no journey can be lost to it.
+  static Future<void> _backUpOld(String path) async {
+    final f = File(path);
+    if (path == inMemoryDatabasePath || !await f.exists()) return;
+    final r = await f.open();
+    final List<int> b;
+    try {
+      // SQLite keeps the version at bytes 60-63 of the file.
+      await r.setPosition(60);
+      b = await r.read(4);
+    } finally {
+      await r.close();
+    }
+    if (b.length < 4) return;
+    final v = b[0] << 24 | b[1] << 16 | b[2] << 8 | b[3];
+    final copy = File('$path.v$v.bak');
+    if (v > 0 && v < _version && !await copy.exists()) await f.copy(copy.path);
+  }
+
   static Future<JourneyRepo> open(String path,
       {DatabaseFactory? factory}) async {
+    await _backUpOld(path);
     final db = await (factory ?? databaseFactory).openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 2,
+        version: _version,
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
         onCreate: (db, _) async {
           await db.execute('''
@@ -109,6 +133,7 @@ class JourneyRepo {
               loss_m REAL NOT NULL,
               max_alt_m REAL,
               min_alt_m REAL,
+              ground INTEGER NOT NULL DEFAULT 0,
               min_lat REAL NOT NULL, min_lon REAL NOT NULL,
               max_lat REAL NOT NULL, max_lon REAL NOT NULL)''');
           await db.execute('''
@@ -130,6 +155,12 @@ class JourneyRepo {
           // v2: better altitude maths. Points are untouched; only the
           // climb/descent/highest/lowest worked out from them are refreshed.
           if (from < 2) await _recomputeElevation(db);
+          // v3: remembers which journeys had their altitude checked against
+          // real ground heights.
+          if (from < 3) {
+            await db.execute('ALTER TABLE journeys '
+                'ADD COLUMN ground INTEGER NOT NULL DEFAULT 0');
+          }
         },
       ),
     );
@@ -153,6 +184,28 @@ class JourneyRepo {
       );
     }
   }
+
+  /// Journeys whose altitude figures still come from GPS alone.
+  Future<List<int>> withoutGround() async => [
+        for (final r in await _db
+            .query('journeys', columns: ['id'], where: 'ground = 0'))
+          r['id'] as int,
+      ];
+
+  /// Store climb, descent, highest and lowest worked out from real ground
+  /// heights. The recorded points stay as they are.
+  Future<void> setGroundElevation(int id, ElevationStats e) => _db.update(
+        'journeys',
+        {
+          'gain_m': e.gainM,
+          'loss_m': e.lossM,
+          'max_alt_m': e.maxM,
+          'min_alt_m': e.minM,
+          'ground': 1,
+        },
+        where: 'id = ?',
+        whereArgs: [id],
+      );
 
   Future<void> close() => _db.close();
 

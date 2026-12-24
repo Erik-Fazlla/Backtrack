@@ -27,6 +27,16 @@ class TrackPoint {
   final double? headingDeg;
   final DateTime time;
 
+  TrackPoint withAltitude(double altitudeM) => TrackPoint(
+        lat: lat,
+        lon: lon,
+        accuracyM: accuracyM,
+        time: time,
+        altitudeM: altitudeM,
+        speedMps: speedMps,
+        headingDeg: headingDeg,
+      );
+
   Map<String, Object?> toJson() => {
         'lat': lat,
         'lon': lon,

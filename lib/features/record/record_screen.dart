@@ -16,6 +16,7 @@ import '../../services/app_settings.dart';
 import '../../services/display_trail.dart';
 import '../../services/gps_monitor.dart';
 import '../../services/location_service.dart';
+import '../../services/ground_altitude.dart';
 import '../../services/offline_maps.dart';
 import '../../services/recorder.dart';
 import 'trail_map.dart';
@@ -253,6 +254,7 @@ class _RecordScreenState extends State<RecordScreen> {
       categoryId: choice.categoryId,
       points: rec.points,
     );
+    await correctSavedAltitudes(svc);
     svc.notifyJourneysChanged();
     if (!mounted) return;
     setState(() => _savedId = id);
@@ -890,6 +892,17 @@ class _OfflineMapsSectionState extends State<_OfflineMapsSection> {
                 ),
                 trailing: IconButton(
                   tooltip: 'Delete map',
+                  icon: const Icon(Icons.delete_outline),
+                  onPressed: _busy ? null : () => _confirmDelete(r),
+                ),
+              ),
+            for (final r in widget.maps.terrain)
+              ListTile(
+                leading: const Icon(Icons.terrain),
+                title: Text(r.name),
+                subtitle: Text('${r.sizeLabel} · hills and altitude'),
+                trailing: IconButton(
+                  tooltip: 'Delete height file',
                   icon: const Icon(Icons.delete_outline),
                   onPressed: _busy ? null : () => _confirmDelete(r),
                 ),

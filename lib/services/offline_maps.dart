@@ -21,6 +21,20 @@ class OfflineMaps extends ChangeNotifier {
   List<MapRegion> _regions = const [];
   List<MapRegion> get regions => _regions;
 
+  /// Height files: real ground heights, for the 3D view and altitude figures.
+  List<MapRegion> _terrain = const [];
+  List<MapRegion> get terrain => _terrain;
+
+  /// The map / height file covering this position, if there is one.
+  MapRegion? regionFor(double lat, double lon) => _covering(_regions, lat, lon);
+  MapRegion? terrainFor(double lat, double lon) =>
+      _covering(_terrain, lat, lon);
+
+  static MapRegion? _covering(List<MapRegion> from, double lat, double lon) {
+    final r = pickRegion(from, lat, lon);
+    return r != null && r.contains(lat, lon) ? r : null;
+  }
+
   MapRegion? _active;
   MapRegion? get active => _active;
 
@@ -40,7 +54,8 @@ class OfflineMaps extends ChangeNotifier {
       if (r != null) found.add(r);
     }
     found.sort((a, b) => a.name.compareTo(b.name));
-    _regions = found;
+    _regions = [for (final r in found) if (!r.isTerrain) r];
+    _terrain = [for (final r in found) if (r.isTerrain) r];
     debugPrint('[maps] scan ${dir.path}: '
         '${found.map((r) => '${r.name} z${r.maxZoom} ${r.sizeLabel}').toList()}');
     if (_active != null && !found.any((r) => r.path == _active!.path)) {
@@ -65,6 +80,8 @@ class OfflineMaps extends ChangeNotifier {
         maxLon: a.maxPosition.longitude,
         maxZoom: a.maxZoom,
         sizeBytes: await f.length(),
+        // Map files hold vector tiles; height files hold images.
+        isTerrain: a.tileType == TileType.webp || a.tileType == TileType.png,
       );
     } catch (e) {
       debugPrint('Not a valid map file ${f.path}: $e');
