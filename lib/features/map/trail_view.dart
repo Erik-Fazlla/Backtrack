@@ -22,6 +22,7 @@ class TrailViewController {
   MapLibreMapController? _map;
   Size _size = Size.zero;
   MapView? _wanted;
+  MapView? _opened;
 
   /// Until then the camera is still on its way to [_wanted], so the next
   /// call must build on [_wanted], not on where the camera is now.
@@ -68,6 +69,11 @@ class TrailViewController {
         : map.moveCamera(update)));
   }
 
+  MapView _open(MapView Function() initial) {
+    _opened ??= initial();
+    return _wanted ??= _opened!;
+  }
+
   static CameraPosition _position(MapView v) => CameraPosition(
       target: LatLng(v.lat, v.lon), zoom: v.zoom, bearing: v.bearing);
 
@@ -100,6 +106,11 @@ class TrailViewController {
             maxZoom: maxZoom,
             bearing: _now?.bearing ?? bearing.value),
         animate: animate);
+  }
+
+  /// Back to where the map opened.
+  void reopen() {
+    if (_opened case final v?) _go(v, animate: true);
   }
 
   void _onCamera(CameraPosition p) {
@@ -169,6 +180,7 @@ class TrailView extends StatefulWidget {
     this.endPin,
     this.canRotate = true,
     this.onUserMove,
+    this.creditBottom = 12,
   });
 
   final TrailViewController controller;
@@ -195,6 +207,9 @@ class TrailView extends StatefulWidget {
 
   /// The user dragged or pinched the map.
   final VoidCallback? onUserMove;
+
+  /// How far up the map credit (i) sits, to stay clear of panels.
+  final double creditBottom;
 
   static const meColor = Color(0xFF1E6FE8);
 
@@ -530,9 +545,9 @@ class _TrailViewState extends State<TrailView> {
               : MapLibreMap(
                   styleString: style,
                   initialCameraPosition: TrailViewController._position(
-                      _c._wanted ??= widget.initial(box.biggest)),
+                      _c._open(() => widget.initial(box.biggest))),
                   minMaxZoomPreference:
-                      const MinMaxZoomPreference(null, maxMapZoom),
+                      const MinMaxZoomPreference(minMapZoom, maxMapZoom),
                   trackCameraPosition: true,
                   tiltGesturesEnabled: false,
                   rotateGesturesEnabled: widget.canRotate,
@@ -541,6 +556,7 @@ class _TrailViewState extends State<TrailView> {
                   foregroundLoadColor: background,
                   attributionButtonPosition:
                       AttributionButtonPosition.bottomLeft,
+                  attributionButtonMargins: math.Point(12, widget.creditBottom),
                   // The map wins drags over a scrolling page around it.
                   gestureRecognizers: {
                     Factory<OneSequenceGestureRecognizer>(

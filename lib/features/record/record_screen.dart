@@ -19,6 +19,7 @@ import '../../services/location_service.dart';
 import '../../services/ground_altitude.dart';
 import '../../services/offline_maps.dart';
 import '../../services/recorder.dart';
+import '../map/report_height.dart';
 import 'trail_map.dart';
 
 /// M0 screen: one big button, live trail on a grid, test stats.
@@ -359,11 +360,17 @@ class _RecordScreenState extends State<RecordScreen> {
   /// Keeps the same native map when full screen is switched on and off.
   final _trailKey = GlobalKey(debugLabel: 'trail');
 
+  /// Height of the floating stats and buttons in full screen.
+  double _panelHeight = 0;
+
   /// The map with its overlays (GPS pill, hint, full-screen toggle).
   Widget _mapStack(BuildContext context, {required bool full}) {
     final cs = Theme.of(context).colorScheme;
     final pts = rec.points;
-    final topInset = full ? MediaQuery.paddingOf(context).top + 8 : 12.0;
+    final safe = MediaQuery.paddingOf(context);
+    final topInset = full ? safe.top + 8 : 12.0;
+    // Full screen has share / settings in the top row; messages go below it.
+    final infoTop = full ? topInset + 52 : topInset;
     final svc = widget.services;
     return Stack(
       children: [
@@ -386,7 +393,7 @@ class _RecordScreenState extends State<RecordScreen> {
               settings: widget.settings,
               heading: svc?.heading,
               controlsTop: topInset + 52,
-              controlsBottom: full ? 12 : 12,
+              controlsBottom: full ? safe.bottom + 12 + _panelHeight + 12 : 12,
             ),
           ),
         ),
@@ -402,45 +409,53 @@ class _RecordScreenState extends State<RecordScreen> {
               onTap: () => widget.settings!.setFullMap(!full),
             ),
           ),
-        if (svc?.gps != null &&
-            (rec.state == RecState.idle || rec.state == RecState.stopped))
-          Positioned(
-            left: 12,
-            top: topInset + (pts.isEmpty ? 80 : 0),
-            child: ListenableBuilder(
-              listenable: svc!.gps!,
-              builder: (context, _) => _GpsPill(
-                gps: svc.gps!,
-                onOpenSettings: () => widget.location?.openLocationSettings(),
-              ),
-            ),
-          ),
-        if (pts.isEmpty)
-          Positioned(
-            left: 12,
-            right: 64,
-            top: topInset,
-            child: Material(
-              color: cs.surface.withValues(alpha: 0.92),
-              borderRadius: BorderRadius.circular(14),
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Text(
-                  switch (rec.state) {
-                    RecState.waitingForFix =>
-                      'Getting an accurate position… '
-                          '${rec.warmupProgress}/${rec.warmupRequired}\n'
-                          'Stand still under open sky.',
-                    _ =>
-                      'Stand at your start until GPS is green,\n'
-                          'then press Record. No signal needed.',
-                  },
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.titleSmall,
+        Positioned(
+          left: 12,
+          right: 64,
+          top: infoTop,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (pts.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: Material(
+                      color: cs.surface.withValues(alpha: 0.92),
+                      borderRadius: BorderRadius.circular(14),
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Text(
+                          switch (rec.state) {
+                            RecState.waitingForFix =>
+                              'Getting an accurate position… '
+                                  '${rec.warmupProgress}/${rec.warmupRequired}\n'
+                                  'Stand still under open sky.',
+                            _ =>
+                              'Stand at your start until GPS is green,\n'
+                                  'then press Record. No signal needed.',
+                          },
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
-              ),
-            ),
+              if (svc?.gps != null &&
+                  (rec.state == RecState.idle || rec.state == RecState.stopped))
+                ListenableBuilder(
+                  listenable: svc!.gps!,
+                  builder: (context, _) => _GpsPill(
+                    gps: svc.gps!,
+                    onOpenSettings: () =>
+                        widget.location?.openLocationSettings(),
+                  ),
+                ),
+            ],
           ),
+        ),
       ],
     );
   }
@@ -660,7 +675,7 @@ class _RecordScreenState extends State<RecordScreen> {
       body: Stack(
         children: [
           Positioned.fill(child: _mapStack(context, full: true)),
-          // Share / settings, top left (pill sits below when shown).
+          // Share / settings, top left; GPS pill and hint sit below.
           Positioned(
             left: 8,
             top: MediaQuery.paddingOf(context).top + 4,
@@ -682,47 +697,50 @@ class _RecordScreenState extends State<RecordScreen> {
             left: 12,
             right: 12,
             bottom: bottom + 12,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ..._banners(context),
-                Material(
-                  key: const Key('full_stats'),
-                  color: cs.surface.withValues(alpha: 0.94),
-                  borderRadius: BorderRadius.circular(18),
-                  elevation: 4,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    child: Row(
-                      children: [
-                        for (final (label, value) in [
-                          ('Time', _duration()),
-                          ('Distance', _km(rec.distanceM)),
-                          (
-                            _slopeLabel(),
-                            alt == null ? '–' : '${alt.toStringAsFixed(0)} m',
-                          ),
-                        ])
-                          Expanded(
-                            child: Column(
-                              children: [
-                                Text(
-                                  value,
-                                  style: t.titleLarge?.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                Text(label, style: t.bodySmall),
-                              ],
+            child: ReportHeight(
+              onHeight: (h) => setState(() => _panelHeight = h),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ..._banners(context),
+                  Material(
+                    key: const Key('full_stats'),
+                    color: cs.surface.withValues(alpha: 0.94),
+                    borderRadius: BorderRadius.circular(18),
+                    elevation: 4,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      child: Row(
+                        children: [
+                          for (final (label, value) in [
+                            ('Time', _duration()),
+                            ('Distance', _km(rec.distanceM)),
+                            (
+                              _slopeLabel(),
+                              alt == null ? '–' : '${alt.toStringAsFixed(0)} m',
                             ),
-                          ),
-                      ],
+                          ])
+                            Expanded(
+                              child: Column(
+                                children: [
+                                  Text(
+                                    value,
+                                    style: t.titleLarge?.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  Text(label, style: t.bodySmall),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(height: 10),
-                _actions(context),
-              ],
+                  const SizedBox(height: 10),
+                  _actions(context),
+                ],
+              ),
             ),
           ),
         ],
@@ -983,7 +1001,12 @@ class _GpsPill extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              Text(text, style: Theme.of(context).textTheme.labelLarge),
+              Flexible(
+                child: Text(
+                  text,
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
+              ),
             ],
           ),
         ),

@@ -13,6 +13,7 @@ import '../../services/display_trail.dart';
 import '../journeys/format.dart';
 import '../map/map_compass.dart';
 import '../map/map_geometry.dart';
+import '../map/report_height.dart';
 import '../map/trail_view.dart';
 
 /// Follow a trail back to its start (or on to its end): your live position
@@ -59,6 +60,9 @@ class _FollowScreenState extends State<FollowScreen> {
   bool _offTrail = false;
   bool _follow = true;
   bool _arrived = false;
+
+  /// Height of the floating guidance panel in full screen.
+  double _panelHeight = 0;
 
   /// Drawn line (snapped when that setting is on). Guidance always uses
   /// the recorded trail.
@@ -183,7 +187,7 @@ class _FollowScreenState extends State<FollowScreen> {
     return Scaffold(
       body: Stack(
         children: [
-          Positioned.fill(child: _mapArea(context, topInset: top + 8)),
+          Positioned.fill(child: _mapArea(context, topInset: top + 60)),
           Positioned(
             left: 8,
             top: top + 4,
@@ -194,7 +198,7 @@ class _FollowScreenState extends State<FollowScreen> {
               child: const BackButton(),
             ),
           ),
-          Positioned(right: 12, top: top + (_offTrail ? 80 : 8), child: toggle),
+          Positioned(right: 12, top: top + 8, child: toggle),
           Positioned(
             left: 12,
             right: 12,
@@ -204,7 +208,10 @@ class _FollowScreenState extends State<FollowScreen> {
               borderRadius: BorderRadius.circular(20),
               elevation: 4,
               clipBehavior: Clip.antiAlias,
-              child: _panel(),
+              child: ReportHeight(
+                onHeight: (h) => setState(() => _panelHeight = h),
+                child: _panel(),
+              ),
             ),
           ),
         ],
@@ -216,6 +223,8 @@ class _FollowScreenState extends State<FollowScreen> {
     final maps = widget.services.maps;
     final settings = widget.services.settings;
     final cs = Theme.of(context).colorScheme;
+    final full = settings?.fullMap ?? false;
+    final controlsBottom = full ? _panelHeight + 24 : 12.0;
     return Stack(
       children: [
         Positioned.fill(
@@ -228,11 +237,16 @@ class _FollowScreenState extends State<FollowScreen> {
             maps: maps,
             settings: settings,
             showTiles: widget.services.showTiles,
-            initial: (size) => fitView(_shown,
-                width: size.width, height: size.height, maxZoom: 17),
+            initial: (size) => fitView(
+              _shown,
+              width: size.width,
+              height: size.height,
+              maxZoom: 17,
+            ),
             me: _me,
             heading: widget.services.heading,
             endPin: TrailPin.finish,
+            creditBottom: controlsBottom,
             onUserMove: () {
               if (_follow) setState(() => _follow = false);
             },
@@ -262,7 +276,7 @@ class _FollowScreenState extends State<FollowScreen> {
           ),
         Positioned(
           right: 12,
-          top: topInset + (_offTrail ? 72 : 0) + 56,
+          top: topInset + (_offTrail ? 72 : 0) + (full ? 0 : 56),
           child: MapCompass(
             map: _map,
             heading: widget.services.heading,
@@ -271,9 +285,10 @@ class _FollowScreenState extends State<FollowScreen> {
         ),
         Positioned(
           right: 12,
-          bottom: (settings?.fullMap ?? false) ? 220 : 12,
+          bottom: controlsBottom,
           child: FloatingActionButton.small(
             heroTag: 'follow_me',
+            tooltip: 'Back to me',
             onPressed: () {
               setState(() => _follow = true);
               if (_me != null) _map.move(_me!, zoom: 16, animate: true);

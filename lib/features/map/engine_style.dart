@@ -6,6 +6,10 @@ import 'package:flutter/services.dart' show rootBundle;
 /// are over-zoomed beyond that.
 const double maxMapZoom = 19;
 
+/// Furthest out. Below this the world is narrower than a tall screen, so it
+/// repeats and every marker shows several times.
+const double minMapZoom = 3;
+
 /// Style for the native map engine (MapLibre): the offline [mapPath] file
 /// when there is one, else OpenStreetMap's online tiles.
 Future<String> engineStyle({

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:backtrack/features/map/engine_style.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -27,6 +28,11 @@ void main() {
     final text = await engineStyle(mapPath: null, dark: false);
     expect(text, contains('tile.openstreetmap.org'));
     expect(text, contains('OpenStreetMap contributors'));
+  });
+
+  test('zoomed out, one world is wider than any phone or tablet screen', () {
+    // Diagonal of a big tablet, since the map can be turned.
+    expect(512 * math.pow(2, minMapZoom), greaterThan(1700));
   });
 
   test('label fonts exist for every character range', () {

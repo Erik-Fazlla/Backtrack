@@ -274,7 +274,7 @@ class JourneysMapScreenState extends State<JourneysMapScreen> {
               initialCameraPosition: const CameraPosition(
                   target: LatLng(37.9838, 23.7275), zoom: 11),
               minMaxZoomPreference:
-                  const MinMaxZoomPreference(null, maxMapZoom),
+                  const MinMaxZoomPreference(minMapZoom, maxMapZoom),
               tiltGesturesEnabled: false,
               compassViewPosition: CompassViewPosition.topRight,
               compassViewMargins: const Point(12, 64),

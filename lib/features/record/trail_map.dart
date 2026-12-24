@@ -117,19 +117,17 @@ class _TrailMapState extends State<TrailMap>
     }
     _syncTicker();
     if (old.recording && !widget.recording) {
-      _fitTrail();
-    } else if (widget.recording && _follow && _display != null) {
-      _map.move(_display!);
+      _follow = false;
+      _map.fit(widget.points, maxZoom: 17, animate: true);
+      return;
     }
+    if (!old.recording && widget.recording) _follow = true;
+    if (widget.recording && _follow && _display != null) _closeTo(_display!);
   }
 
   void _fitTrail() {
-    final pts = widget.points;
-    if (pts.length > 1) {
-      _map.fit(pts, animate: true);
-    } else if ((pts.firstOrNull ?? widget.current) case final p?) {
-      _map.move(p, zoom: 17, animate: true);
-    }
+    setState(() => _follow = false);
+    _map.fit(widget.points, maxZoom: 17, animate: true);
   }
 
   /// Where the map opens: a finished trail whole, else you, else Athens.
@@ -144,13 +142,23 @@ class _TrailMapState extends State<TrailMap>
         : (lat: at.lat, lon: at.lon, zoom: 16, bearing: 0);
   }
 
-  void _recenter() {
-    setState(() => _follow = true);
-    final c = widget.current ??
-        (widget.points.isEmpty ? null : widget.points.last);
-    if (c == null) return;
+  /// Centre on [p], close enough to see the streets or paths around it.
+  void _closeTo(TrackPoint p, {bool animate = false}) {
     final z = _map.zoom ?? 16;
-    _map.move(c, zoom: z < 15 ? 16 : z);
+    _map.move(p, zoom: z < 15 ? 16 : z, animate: animate);
+  }
+
+  /// Back to you, however far the map was moved or zoomed. With no position
+  /// (location off): the end of the trail, else where the map opened.
+  void _backToMe() {
+    setState(() => _follow = true);
+    final p = widget.current ?? widget.points.lastOrNull;
+    if (p == null) {
+      _map.reopen();
+    } else {
+      // While recording the next step moves the map anyway.
+      _closeTo(p, animate: !widget.recording);
+    }
   }
 
   @override
@@ -172,6 +180,7 @@ class _TrailMapState extends State<TrailMap>
             showAccuracy: widget.recording,
             heading: widget.heading,
             startPin: TrailPin.start,
+            creditBottom: widget.controlsBottom,
             onUserMove: () {
               if (_follow) setState(() => _follow = false);
             },
@@ -189,13 +198,24 @@ class _TrailMapState extends State<TrailMap>
         Positioned(
           right: 12,
           bottom: widget.controlsBottom,
-          child: FloatingActionButton.small(
-            heroTag: 'locate',
-            onPressed: widget.recording ? _recenter : _fitTrail,
-            tooltip: widget.recording ? 'Follow me' : 'Show whole trail',
-            child: Icon(widget.recording
-                ? (_follow ? Icons.my_location : Icons.location_searching)
-                : Icons.fit_screen),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (!widget.recording && widget.points.length > 1)
+                FloatingActionButton.small(
+                  heroTag: 'fit_trail',
+                  onPressed: _fitTrail,
+                  tooltip: 'Show whole trail',
+                  child: const Icon(Icons.fit_screen),
+                ),
+              FloatingActionButton.small(
+                heroTag: 'locate',
+                onPressed: _backToMe,
+                tooltip: 'Back to me',
+                child: Icon(
+                    _follow ? Icons.my_location : Icons.location_searching),
+              ),
+            ],
           ),
         ),
       ],
