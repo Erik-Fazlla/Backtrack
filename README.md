@@ -56,4 +56,4 @@ contributors, tiles by [Protomaps](https://protomaps.com).
 
 ## License
 
-[MIT](LICENSE)
+© 2026 Erik Fazlla. [All rights reserved](LICENSE).
