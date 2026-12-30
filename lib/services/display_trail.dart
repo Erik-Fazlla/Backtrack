@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../app_services.dart';
 import '../core/geo.dart';
 import '../core/path_matcher.dart';
+import '../core/route.dart';
 import 'path_source.dart';
 
 /// The trail as it should be drawn: snapped onto mapped paths when the
@@ -24,4 +25,19 @@ Future<List<TrackPoint>> displayTrail(
   } finally {
     await src?.close();
   }
+}
+
+/// [displayTrail] for a journey in parts. Snapping changes how many points
+/// there are, so each part is snapped alone and the parts are counted again.
+Future<(List<TrackPoint>, List<RouteLeg>)> displayRoute(AppServices services,
+    List<TrackPoint> points, List<RouteLeg> legs) async {
+  if (legs.length == 1) return (await displayTrail(services, points), legs);
+  final out = <TrackPoint>[];
+  final outLegs = <RouteLeg>[];
+  for (final (i, l) in legs.indexed) {
+    final to = i + 1 < legs.length ? legs[i + 1].start : points.length;
+    outLegs.add(RouteLeg(out.length, back: l.back));
+    out.addAll(await displayTrail(services, points.sublist(l.start, to)));
+  }
+  return (out, outLegs);
 }

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../app_services.dart';
 import '../journeys/format.dart';
 import 'follow_screen.dart';
+import 'new_destination_button.dart';
 
 /// "Still guiding you" bar over the tabs. Tap to go back to the guiding
 /// screen, or stop from here.
@@ -12,6 +13,13 @@ class FollowBar extends StatelessWidget {
 
   /// Nothing below this bar: keep clear of the phone's navigation bar.
   final bool bottomInset;
+
+  Future<void> _stop(BuildContext context) async {
+    final home = services.guidingHome;
+    if (home && !await confirmStopAll(context)) return;
+    await services.follower.stop();
+    if (home) await services.recorder.stop();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -64,7 +72,7 @@ class FollowBar extends StatelessWidget {
                       ),
                     ),
                     TextButton(
-                      onPressed: f.stop,
+                      onPressed: () => _stop(context),
                       style: TextButton.styleFrom(
                         foregroundColor: fg,
                         minimumSize: const Size(64, 48),

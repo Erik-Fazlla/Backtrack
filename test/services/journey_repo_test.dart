@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:backtrack/core/elevation.dart';
 import 'package:backtrack/core/geo.dart';
+import 'package:backtrack/core/route.dart';
 import 'package:backtrack/services/journey_repo.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -138,6 +139,49 @@ void main() {
     );
   });
 
+  test('going and returning parts are saved, and deleted with it', () async {
+    final cat = (await repo.categories()).first.id;
+    const legs = [
+      RouteLeg(0, back: false),
+      RouteLeg(40, back: true),
+      RouteLeg(60, back: false),
+    ];
+    final id = await repo.save(
+        name: 'Two peaks', categoryId: cat, points: walk(500), legs: legs);
+    final plain =
+        await repo.save(name: 'One way', categoryId: cat, points: walk(500));
+    expect(await repo.legs(id), legs);
+    expect(await repo.legs(plain), RouteLeg.single);
+    await repo.delete(id);
+    expect(await repo.legs(id), RouteLeg.single);
+  });
+
+  test('a version 3 database is copied and keeps everything', () async {
+    final dir = Directory.systemTemp.createTempSync('bt_db3');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final path = '${dir.path}/journeys.db';
+    var r = await JourneyRepo.open(path, factory: databaseFactoryFfi);
+    final cat = (await r.categories()).first.id;
+    final id = await r.save(
+        name: 'Old', categoryId: cat, points: walk(500, climbPerM: 0.1));
+    await r.setGroundElevation(id,
+        const ElevationStats(gainM: 34, lossM: 13, maxM: 195, minM: 168));
+    await r.close();
+    final raw = await databaseFactoryFfi.openDatabase(path);
+    await raw.execute('DROP TABLE legs');
+    await raw.setVersion(3);
+    await raw.close();
+
+    r = await JourneyRepo.open(path, factory: databaseFactoryFfi);
+    final j = (await r.journey(id))!;
+    expect((j.name, j.gainM, j.maxAltM), ('Old', 34, 195));
+    expect((await r.points(id)).length, 101);
+    expect(await r.legs(id), RouteLeg.single);
+    expect(await r.withoutGround(), isEmpty);
+    await r.close();
+    expect(File('$path.v3.bak').existsSync(), isTrue);
+  });
+
   test('opening a version 1 database refreshes altitude figures only',
       () async {
     final dir = Directory.systemTemp.createTempSync('bt_db');
@@ -152,6 +196,7 @@ void main() {
     final raw = await databaseFactoryFfi.openDatabase(path);
     await raw.update('journeys', {'gain_m': 216.0, 'max_alt_m': 275.0});
     await raw.execute('ALTER TABLE journeys DROP COLUMN ground');
+    await raw.execute('DROP TABLE legs');
     await raw.setVersion(1);
     await raw.close();
 

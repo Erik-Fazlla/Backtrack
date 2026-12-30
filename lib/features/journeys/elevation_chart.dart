@@ -5,9 +5,36 @@ import '../../core/elevation.dart';
 
 /// Distance (km) vs altitude (m). Shows the climbs and descents of a trail.
 class ElevationChart extends StatelessWidget {
-  const ElevationChart({super.key, required this.profile, required this.color});
+  const ElevationChart({
+    super.key,
+    required this.profile,
+    required this.color,
+    this.parts = const [],
+  });
+
+  /// Where each part of the walk begins (metres) and its colour, in order.
+  /// Empty: all of it in [color].
+  final List<(double, Color)> parts;
   final List<ProfilePoint> profile;
   final Color color;
+
+  /// The profile cut into its parts. Neighbours share a point: no gaps.
+  @visibleForTesting
+  static List<(Color, List<ProfilePoint>)> split(
+      List<ProfilePoint> profile, List<(double, Color)> parts, Color color) {
+    if (parts.length < 2) return [(color, profile)];
+    final out = <(Color, List<ProfilePoint>)>[];
+    var i = 0;
+    for (var k = 0; k < parts.length; k++) {
+      final end = k + 1 < parts.length ? parts[k + 1].$1 : double.infinity;
+      final from = i;
+      while (i < profile.length - 1 && profile[i].distanceM < end) {
+        i++;
+      }
+      if (i > from) out.add((parts[k].$2, profile.sublist(from, i + 1)));
+    }
+    return out;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -68,9 +95,10 @@ class ElevationChart extends StatelessWidget {
             ),
           ),
           lineBarsData: [
+            for (final (color, part) in split(profile, parts, color))
             LineChartBarData(
               spots: [
-                for (final p in profile)
+                for (final p in part)
                   FlSpot(km ? p.distanceM / 1000 : p.distanceM, p.altitudeM),
               ],
               isCurved: true,

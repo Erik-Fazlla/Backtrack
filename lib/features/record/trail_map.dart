@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
 import '../../core/geo.dart';
+import '../../core/route.dart';
 import '../../services/app_settings.dart';
 import '../../services/heading_service.dart';
 import '../../services/offline_maps.dart';
@@ -27,7 +28,11 @@ class TrailMap extends StatefulWidget {
     this.heading,
     this.controlsTop = 12,
     this.controlsBottom = 12,
+    this.legs = RouteLeg.single,
   });
+
+  /// Going and returning parts of [points].
+  final List<RouteLeg> legs;
 
   /// Compass sensor: orange beam on the dot, turn-with-me.
   final HeadingService? heading;
@@ -45,8 +50,6 @@ class TrailMap extends StatefulWidget {
 
   /// False in widget tests (no network).
   final bool showTiles;
-
-  static const trailColor = Color(0xFFFF6B00);
 
   @override
   State<TrailMap> createState() => _TrailMapState();
@@ -170,7 +173,8 @@ class _TrailMapState extends State<TrailMap>
           child: TrailView(
             controller: _map,
             points: widget.points,
-            color: TrailMap.trailColor,
+            legs: widget.legs,
+            color: TrailView.outColor,
             maps: widget.maps,
             settings: widget.settings,
             showTiles: widget.showTiles,

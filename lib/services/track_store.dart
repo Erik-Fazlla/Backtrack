@@ -2,10 +2,15 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../core/geo.dart';
+import '../core/route.dart';
 
 class StoredSession {
-  StoredSession(this.points, {required this.finished, required this.file});
+  StoredSession(this.points,
+      {required this.finished,
+      required this.file,
+      this.legs = RouteLeg.single});
   final List<TrackPoint> points;
+  final List<RouteLeg> legs;
   final bool finished;
   final File file;
 }
@@ -68,6 +73,14 @@ class TrackStore {
         mode: FileMode.append, flush: true);
   }
 
+  /// Turned round ([back]) or off to a new destination.
+  Future<void> appendTurn({required bool back}) async {
+    final f = _current;
+    if (f == null) return;
+    await f.writeAsString('${jsonEncode({'back': back})}\n',
+        mode: FileMode.append, flush: true);
+  }
+
   Future<void> finish() async {
     final f = _current;
     if (f == null) return;
@@ -90,6 +103,7 @@ class TrackStore {
     if (files.isEmpty) return null;
     final file = files.last;
     final points = <TrackPoint>[];
+    var legs = RouteLeg.single;
     var finished = false;
     for (final line in await file.readAsLines()) {
       if (line.trim().isEmpty) continue;
@@ -97,6 +111,8 @@ class TrackStore {
         final j = jsonDecode(line) as Map<String, Object?>;
         if (j['end'] == true) {
           finished = true;
+        } else if (j['back'] case final bool back) {
+          legs = turn(legs, back: back, count: points.length);
         } else {
           points.add(TrackPoint.fromJson(j));
         }
@@ -104,7 +120,7 @@ class TrackStore {
         // torn line from a kill mid-write: skip it
       }
     }
-    return StoredSession(points, finished: finished, file: file);
+    return StoredSession(points, finished: finished, file: file, legs: legs);
   }
 
   /// Continue appending to an unfinished session after a restart.

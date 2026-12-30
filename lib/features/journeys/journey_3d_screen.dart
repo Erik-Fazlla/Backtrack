@@ -7,10 +7,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../app_services.dart';
+import '../../core/route.dart';
 import '../../services/app_settings.dart';
 import '../../services/display_trail.dart';
 import '../../services/journey_repo.dart';
 import '../../services/map_files.dart';
+import '../map/map_geometry.dart';
+import '../map/trail_view.dart';
 
 /// One journey on a 3D landscape. One finger moves, two fingers turn, tilt
 /// and zoom. Drawn from the offline map and height files.
@@ -109,19 +112,28 @@ class _Journey3dScreenState extends State<Journey3dScreen> {
 
   Future<void> _show() async {
     final files = _files;
-    final pts = await displayTrail(widget.services,
-        await widget.services.repo.points(widget.journey.id));
+    final repo = widget.services.repo;
+    final (pts, legs) = await displayRoute(
+        widget.services,
+        await repo.points(widget.journey.id),
+        await repo.legs(widget.journey.id));
     if (!mounted || files == null || pts.length < 2) return;
     // The page runs under the phone's transparent navigation bar.
     final bottom = MediaQuery.viewPaddingOf(context).bottom;
-    final hex = (widget.color.toARGB32() & 0xFFFFFF)
-        .toRadixString(16)
-        .padLeft(6, '0');
+    String hex(Color c) =>
+        '#${(c.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';
     await _run('showJourney(${jsonEncode({
           'trail': [
             for (final p in pts) [p.lon, p.lat]
           ],
-          'color': '#$hex',
+          'lines': routeGeoJson(
+            pts,
+            legs,
+            out: hex(hasWayBack(legs) ? TrailView.outColor : widget.color),
+            back: hex(TrailView.backColor),
+            width: 5.5,
+            twoWay: hasWayBack(legs),
+          ),
           'dark': widget.services.settings?.mapStyle == MapStyle.dark,
           'mapMaxZoom': files.mapMaxZoom,
           'terrainMaxZoom': files.terrainMaxZoom,

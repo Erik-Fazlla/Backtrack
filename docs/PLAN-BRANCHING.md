@@ -1,6 +1,6 @@
 # Plan: more than one destination in a journey
 
-Status: waiting for approval. Nothing is built yet.
+Status: built (version 0.5.0), not yet tried on a real walk.
 
 ## The idea
 
@@ -42,8 +42,8 @@ Way home from peak 2: back to B, then from B to the start. Not over peak 1.
 
 ## What you see afterwards
 
-- Map and 3D: blue for going, green for coming back. The green line is thinner
-  and drawn on top, so both stay visible where they overlap.
+- Map and 3D: blue for going, green for coming back. On a path walked
+  both ways the two lines lie side by side.
 - Totals for the whole walk, plus distance going and coming back.
 - Altitude chart over the whole walk, in the same two colours.
 - Journeys you already saved keep their look and their numbers.

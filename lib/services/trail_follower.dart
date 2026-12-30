@@ -71,6 +71,9 @@ class TrailFollower extends ChangeNotifier {
   bool _gpsBroken = false;
   TrackPoint? _me;
   TrailPosition? _pos;
+
+  /// Where on the trail guiding began, when that is known.
+  TrailPosition? _startPos;
   TrackPoint? _from;
   double _farthest = 0;
   DateTime? _lastGood;
@@ -109,6 +112,13 @@ class TrailFollower extends ChangeNotifier {
     required String title,
     int color = 0xFFFF6B00,
     bool towardStart = true,
+
+    /// How far along the trail you are now. Settles which part you are on
+    /// where the trail passes the same place twice.
+    double? alongM,
+
+    /// Resumed on the way: already walked enough to count as arriving.
+    bool underWay = false,
   }) async {
     if (_active && isOn(trail)) return setTowardStart(towardStart);
     final session = ++_session;
@@ -124,8 +134,9 @@ class TrailFollower extends ChangeNotifier {
     _smoother = PositionSmoother();
     _me = null;
     _pos = null;
+    _startPos = alongM == null ? null : _guide!.at(alongM);
     _from = null;
-    _farthest = 0;
+    _farthest = underWay ? _travelledM : 0;
     _arrived = false;
     _gpsLost = false;
     _gpsBroken = false;
@@ -207,7 +218,7 @@ class TrailFollower extends ChangeNotifier {
       _tell(GuideSignal.gpsBack);
     }
     final me = _smoother.update(raw);
-    final pos = guide.locate(me, near: _pos);
+    final pos = guide.locate(me, near: _pos ?? _startPos);
     _me = me;
     _pos = pos;
     _from ??= me;

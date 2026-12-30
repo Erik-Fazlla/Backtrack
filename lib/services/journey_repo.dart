@@ -5,6 +5,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../core/elevation.dart';
 import '../core/geo.dart';
+import '../core/route.dart';
 
 class Category {
   const Category(this.id, this.name, this.color);
@@ -83,7 +84,7 @@ class JourneyRepo {
     ('Other', 0xFF7F8C8D),
   ];
 
-  static const _version = 3;
+  static const _version = 4;
 
   /// Before an app update changes the database, keep a copy of the old one
   /// next to it (journeys.db.v2.bak), so no journey can be lost to it.
@@ -144,6 +145,7 @@ class JourneyRepo {
               lat REAL NOT NULL, lon REAL NOT NULL,
               alt REAL, acc REAL NOT NULL, t INTEGER NOT NULL,
               PRIMARY KEY(journey_id, seq))''');
+          await _createLegs(db);
           final b = db.batch();
           for (var i = 0; i < defaultCategories.length; i++) {
             final (name, color) = defaultCategories[i];
@@ -161,11 +163,22 @@ class JourneyRepo {
             await db.execute('ALTER TABLE journeys '
                 'ADD COLUMN ground INTEGER NOT NULL DEFAULT 0');
           }
+          // v4: going and returning parts.
+          if (from < 4) await _createLegs(db);
         },
       ),
     );
     return JourneyRepo._(db);
   }
+
+  /// Only for journeys with more than one part.
+  static Future<void> _createLegs(Database db) => db.execute('''
+            CREATE TABLE legs(
+              journey_id INTEGER NOT NULL
+                REFERENCES journeys(id) ON DELETE CASCADE,
+              start INTEGER NOT NULL,
+              back INTEGER NOT NULL,
+              PRIMARY KEY(journey_id, start))''');
 
   static Future<void> _recomputeElevation(Database db) async {
     for (final j in await db.query('journeys', columns: ['id'])) {
@@ -256,6 +269,7 @@ class JourneyRepo {
     required String name,
     required int categoryId,
     required List<TrackPoint> points,
+    List<RouteLeg> legs = RouteLeg.single,
   }) async {
     if (points.length < 2) {
       throw ArgumentError('A journey needs at least 2 points.');
@@ -287,6 +301,12 @@ class JourneyRepo {
         'max_lon': maxLon,
       });
       final b = tx.batch();
+      if (legs.length > 1) {
+        for (final l in legs) {
+          b.insert('legs',
+              {'journey_id': id, 'start': l.start, 'back': l.back ? 1 : 0});
+        }
+      }
       for (var i = 0; i < points.length; i++) {
         final p = points[i];
         b.insert('points', {
@@ -336,6 +356,16 @@ class JourneyRepo {
       },
     );
     return rows.map(Journey._from).toList();
+  }
+
+  /// Going and returning parts of a journey.
+  Future<List<RouteLeg>> legs(int journeyId) async {
+    final r = await _db.query('legs',
+        where: 'journey_id = ?', whereArgs: [journeyId], orderBy: 'start');
+    if (r.isEmpty) return RouteLeg.single;
+    return [
+      for (final l in r) RouteLeg(l['start'] as int, back: l['back'] == 1),
+    ];
   }
 
   Future<List<TrackPoint>> points(int journeyId) => _pointsOf(_db, journeyId);

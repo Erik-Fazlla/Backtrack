@@ -62,9 +62,10 @@ class TrailGuide {
   /// is clearly closer.
   TrailPosition locate(TrackPoint p, {TrailPosition? near}) {
     final q = _toXY(p.lat, p.lon);
-    final best = _nearest(q, 0, lengthM);
-    if (near == null) return best;
+    if (near == null) return _nearest(q, 0, lengthM);
     final local = _nearest(q, near.alongM - _localM, near.alongM + _localM);
+    if (local.offTrailM <= _switchM) return local; // nothing can beat it
+    final best = _nearest(q, 0, lengthM);
     return local.offTrailM <= best.offTrailM + _switchM ? local : best;
   }
 
@@ -118,14 +119,28 @@ class TrailGuide {
     return best;
   }
 
-  /// The point [alongM] metres from the trail's start (clamped to the ends).
-  TrackPoint pointAtAlong(double alongM) {
-    if (alongM <= 0) return trail.first;
-    if (alongM >= lengthM) return trail.last;
+  /// Index of the segment [alongM] metres from the trail's start.
+  int segmentAt(double alongM) {
     var i = 0;
     while (i < _cum.length - 2 && _cum[i + 1] < alongM) {
       i++;
     }
+    return i;
+  }
+
+  /// Being on the trail, [alongM] metres from its start.
+  TrailPosition at(double alongM) => TrailPosition(
+        offTrailM: 0,
+        alongM: alongM,
+        progress: lengthM == 0 ? 0 : alongM / lengthM,
+        segment: segmentAt(alongM),
+      );
+
+  /// The point [alongM] metres from the trail's start (clamped to the ends).
+  TrackPoint pointAtAlong(double alongM) {
+    if (alongM <= 0) return trail.first;
+    if (alongM >= lengthM) return trail.last;
+    final i = segmentAt(alongM);
     final segLen = _cum[i + 1] - _cum[i];
     final t = segLen == 0 ? 0.0 : (alongM - _cum[i]) / segLen;
     final a = trail[i], b = trail[i + 1];

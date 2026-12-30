@@ -76,6 +76,11 @@ void main() {
     expect(find.text('No journeys use it.'), findsOneWidget);
     await tester.tap(find.byKey(const Key('category_delete_confirm')));
     await settle();
+    // Deleting takes longer on a busy PC: wait for it, up to 5 s.
+    final ski = find.byKey(const Key('filter_Ski'), skipOffstage: false);
+    for (var i = 0; i < 25 && ski.evaluate().isNotEmpty; i++) {
+      await settle();
+    }
     expect(find.byKey(const Key('filter_Ski'), skipOffstage: false), findsNothing);
     expect(find.text('Ski'), findsNothing);
 

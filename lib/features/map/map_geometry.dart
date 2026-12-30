@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import '../../core/geo.dart';
+import '../../core/route.dart';
 
 /// Where the map looks: centre, zoom, and which compass direction is up.
 typedef MapView = ({double lat, double lon, double zoom, double bearing});
@@ -66,17 +67,35 @@ List<double> lonLat(TrackPoint p) => [p.lon, p.lat];
 Map<String, dynamic> featureCollection(List<Map<String, dynamic>> features) =>
     {'type': 'FeatureCollection', 'features': features};
 
-Map<String, dynamic> lineGeoJson(List<TrackPoint> points) =>
+/// Going and returning parts in their own colour. With [twoWay] each keeps to
+/// its right, like traffic: on a path walked both ways they lie side by side.
+Map<String, dynamic> routeGeoJson(
+  List<TrackPoint> points,
+  List<RouteLeg> legs, {
+  required String out,
+  required String back,
+  required double width,
+  required bool twoWay,
+}) =>
     featureCollection([
-      if (points.length > 1)
-        {
-          'type': 'Feature',
-          'properties': <String, dynamic>{},
-          'geometry': {
-            'type': 'LineString',
-            'coordinates': [for (final p in points) lonLat(p)],
+      for (final isBack in [false, true])
+        if (legLines(points, legs, back: isBack) case final lines
+            when lines.isNotEmpty)
+          {
+            'type': 'Feature',
+            'properties': {
+              'color': isBack ? back : out,
+              'width': twoWay ? width * 0.85 : width,
+              'edge': width + 3,
+              'offset': twoWay ? width * 0.5 : 0,
+            },
+            'geometry': {
+              'type': 'MultiLineString',
+              'coordinates': [
+                for (final l in lines) [for (final p in l) lonLat(p)],
+              ],
+            },
           },
-        },
     ]);
 
 Map<String, dynamic> pointFeature(

@@ -46,7 +46,7 @@ void main() {
   }
 
   Future<(AppServices, Recorder)> services(WidgetTester t,
-      {TrailFollower? follower}) async {
+      {TrailFollower? follower, Stream<TrackPoint> Function()? gpsFixes}) async {
     t.view
       ..physicalSize = const Size(360, 800)
       ..devicePixelRatio = 1
@@ -60,7 +60,7 @@ void main() {
       serviceEnabled: () => const Stream<bool>.empty(),
     );
     final store = TrackStore(dir);
-    final rec = Recorder(store: store, positions: () => const Stream.empty());
+    final rec = Recorder(store: store, positions: gpsFixes ?? () => const Stream.empty());
     final repo = (await t.runAsync(() => JourneyRepo.open(inMemoryDatabasePath,
         factory: databaseFactoryFfi)))!;
     final settings = AppSettings(File('${dir.path}/settings.json'));
@@ -146,6 +146,89 @@ void main() {
     expect(s.follower.active, isFalse);
     await t.pumpWidget(const SizedBox());
   });
+
+  for (final full in [true, false]) {
+    testWidgets('two peaks with the buttons, full screen: $full', (t) async {
+      final fixes = StreamController<TrackPoint>.broadcast(sync: true);
+      final (s, rec) = await services(t,
+          follower: TrailFollower(positions: () => fixes.stream),
+          gpsFixes: () => fixes.stream);
+      await t.runAsync(() => s.settings!.setFullMap(full));
+      var sec = 0;
+      void walk(double n0, double e0, double n, double e) {
+        for (var i = 1; i <= 100; i++) {
+          fixes.add(TrackPoint(
+              lat: 38 + (n0 + (n - n0) * i / 100) / 111195,
+              lon: 23.7 + (e0 + (e - e0) * i / 100) / 87600,
+              accuracyM: 4,
+              speedMps: 1.4,
+              time: t0.add(Duration(seconds: sec++))));
+        }
+      }
+
+      Future<void> settle() async {
+        for (var i = 0; i < 8; i++) {
+          await t.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 15)));
+          await t.pump(const Duration(milliseconds: 300));
+        }
+      }
+
+      final back = find.byKey(const Key('take_me_back'));
+      final fresh = find.byKey(const Key('new_destination'));
+      final stop = find.byKey(const Key('stop'));
+
+      await t.pumpWidget(MaterialApp(home: AppShell(services: s)));
+      await t.runAsync(() => rec.start(gpsReady: true));
+      walk(0, 0, 200, 0);
+      await settle();
+      expectApart(t, {'take me back': back, 'stop': stop});
+
+      await t.tap(back);
+      await settle();
+      expect(s.guidingHome, isTrue);
+      expect(find.byType(SegmentedButton<bool>), findsNothing);
+      walk(200, 0, 100, 0);
+      await t.pump(const Duration(seconds: 6));
+      await settle();
+      expectApart(t, {
+        'new destination': fresh,
+        'stop': find.byKey(const Key('stop_guiding')),
+      });
+
+      await t.tap(fresh);
+      await settle();
+      expect(find.byType(FollowScreen), findsNothing);
+      expect(find.textContaining('Still recording'), findsOneWidget);
+      expect((rec.state, s.follower.active), (RecState.recording, false));
+      walk(100, 0, 100, 150);
+      await t.pump(const Duration(seconds: 7));
+      await settle();
+
+      // Turn back, then leave the guiding screen: same choice on Record.
+      await t.tap(back);
+      await settle();
+      t.state<NavigatorState>(find.byType(Navigator)).pop();
+      await t.pump(const Duration(seconds: 6));
+      await settle();
+      expect(back, findsNothing);
+      expectApart(t, {
+        'new destination': fresh,
+        'stop': stop,
+        'bar': find.textContaining('Guiding you'),
+      });
+
+      walk(100, 150, 100, 0);
+      walk(100, 0, 0, 0);
+      await settle();
+      expect(rec.state, RecState.stopped);
+      expect(rec.legs.length, 4);
+      expect(find.byKey(const Key('follow_bar')), findsNothing);
+      expect(back, findsNothing, reason: 'already there');
+      expect(find.byKey(const Key('save_journey')), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+    });
+  }
 
   testWidgets('leaving the guiding screen keeps guiding', (t) async {
     final fixes = StreamController<TrackPoint>.broadcast(sync: true);

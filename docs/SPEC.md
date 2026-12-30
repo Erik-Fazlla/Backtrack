@@ -42,7 +42,7 @@ GPS receivers listen to satellites directly — no cell or data connection neede
 2. Phone in pocket, screen off. Trail keeps recording (foreground service + notification).
 3. Tap **Stop** (or **Take me back**).
 4. Map shows full trail, start marker, live position, arrow + distance to start.
-5. Walk back. If drifting > 30 m off the trail, phone vibrates.
+5. Walk back. If you leave the trail, the phone vibrates (see `OFF-TRAIL-WARNINGS.md`).
 6. Reach start → "You're back" → offered to **Save** the journey with a name.
 
 ### Scenario B — Save & reuse
@@ -68,7 +68,7 @@ GPS receivers listen to satellites directly — no cell or data connection neede
 | F2 | **Live trail line** | Orange line grows as you move (Strava style). Start marker. |
 | F3 | **Back-to-start arrow** | Big arrow pointing to start + straight-line distance ("1.4 km"). Uses compass heading. |
 | F4 | **Follow-back mode** | After Stop: trail stays on screen, live dot on it, map rotates with heading (toggle). |
-| F5 | **Off-trail alert** | Vibrate + banner when > 30 m from the nearest trail segment for > 10 s (debounced). |
+| F5 | **Off-trail alert** | Vibrate + banner: a nudge at 20 m, a strong warning at 30 m. Rules: `OFF-TRAIL-WARNINGS.md`. |
 | F6 | **Save journey** | Name, **category**, auto date, distance, duration, elevation gain/loss. Stored locally on the phone. |
 | F7 | **Library (list view)** | All saved journeys as cards. **Filter by category** (Run, Hike, Walk, Bike, Other + user-made), date range, distance range. Search by name. Sort by date / distance / elevation gain. Open, rename, change category, delete. |
 | F8 | **Map view of journeys** | All saved journeys drawn on one map, coloured by category (respects the same filters). **Tap a line** → bottom sheet with name, category, date, distance, duration, elevation gain → Details / Follow. Overlapping lines: tap picks nearest; if several within tap radius, show a small chooser. |

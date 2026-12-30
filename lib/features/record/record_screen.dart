@@ -9,9 +9,11 @@ import '../../core/elevation.dart';
 import '../../core/geo.dart';
 import '../../core/gps_readiness.dart';
 import '../follow/follow_screen.dart';
+import '../follow/new_destination_button.dart';
 import '../journeys/format.dart';
 import '../journeys/save_journey_sheet.dart';
 import '../../core/map_region.dart';
+import '../../core/route.dart';
 import '../../services/app_settings.dart';
 import '../../services/display_trail.dart';
 import '../../services/gps_monitor.dart';
@@ -20,6 +22,7 @@ import '../../services/ground_altitude.dart';
 import '../../services/offline_maps.dart';
 import '../../services/recorder.dart';
 import '../map/report_height.dart';
+import '../map/trail_view.dart';
 import 'trail_map.dart';
 
 /// M0 screen: one big button, live trail on a grid, test stats.
@@ -75,7 +78,7 @@ class _RecordScreenState extends State<RecordScreen> {
   }
 
   /// Stopped trail as drawn (snapped when that setting is on).
-  List<TrackPoint>? _shownStopped;
+  (List<TrackPoint>, List<RouteLeg>)? _shownStopped;
   RecState? _lastState;
 
   Future<void> _reshape() async {
@@ -85,7 +88,7 @@ class _RecordScreenState extends State<RecordScreen> {
       return;
     }
     final pts = rec.points;
-    final shown = await displayTrail(svc, pts);
+    final shown = await displayRoute(svc, pts, rec.legs);
     if (mounted && rec.state == RecState.stopped) {
       setState(() => _shownStopped = shown);
     }
@@ -254,6 +257,7 @@ class _RecordScreenState extends State<RecordScreen> {
       name: choice.name,
       categoryId: choice.categoryId,
       points: rec.points,
+      legs: rec.legs,
     );
     await correctSavedAltitudes(svc);
     svc.notifyJourneysChanged();
@@ -271,13 +275,18 @@ class _RecordScreenState extends State<RecordScreen> {
   void _takeMeBack() {
     final svc = widget.services;
     if (svc == null || rec.points.length < 2) return;
+    // While recording, the way back is recorded too.
+    rec.turnTo(back: true);
+    final home = rec.home;
     Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => FollowScreen(
           services: svc,
-          trail: rec.points,
+          trail: home.line,
           title: 'Back to start',
+          alongM: home.alongM,
+          color: TrailView.outColor,
         ),
       ),
     );
@@ -288,7 +297,11 @@ class _RecordScreenState extends State<RecordScreen> {
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('Stop recording?'),
-        content: const Text('The trail is kept so you can follow it back.'),
+        content: Text(
+          rec.goingBack
+              ? 'Guiding stops too. You can save the journey.'
+              : 'To record the way back as well, press Take me back instead.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(c, false),
@@ -301,7 +314,10 @@ class _RecordScreenState extends State<RecordScreen> {
         ],
       ),
     );
-    if (ok == true) await rec.stop();
+    if (ok != true) return;
+    final svc = widget.services;
+    if (svc != null && svc.guidingHome) await svc.follower.stop();
+    await rec.stop();
   }
 
   String _duration() {
@@ -345,6 +361,12 @@ class _RecordScreenState extends State<RecordScreen> {
       rec.points.length >= 2 &&
       widget.services != null;
 
+  /// Take me back / New destination next to Stop.
+  bool get _canTurn =>
+      rec.state == RecState.recording &&
+      rec.points.length >= 2 &&
+      widget.services != null;
+
   /// Live position for the dot: the recorder while recording, otherwise
   /// the GPS warm-up (so you see where you are before pressing Record).
   TrackPoint? get _current {
@@ -383,7 +405,8 @@ class _RecordScreenState extends State<RecordScreen> {
             ]),
             builder: (context, _) => TrailMap(
               key: _trailKey,
-              points: _shownStopped ?? pts,
+              points: _shownStopped?.$1 ?? pts,
+              legs: _shownStopped?.$2 ?? rec.legs,
               current: _current,
               recording:
                   rec.state == RecState.recording ||
@@ -460,6 +483,30 @@ class _RecordScreenState extends State<RecordScreen> {
     );
   }
 
+  Widget _takeMeBackButton({double height = 56}) => SizedBox(
+    height: height,
+    child: FilledButton.icon(
+      key: const Key('take_me_back'),
+      onPressed: _takeMeBack,
+      icon: const Icon(Icons.u_turn_left),
+      label: const Text('Take me back'),
+      style: FilledButton.styleFrom(
+        backgroundColor: const Color(0xFF1E6FE8),
+        foregroundColor: Colors.white,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        textStyle: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+      ),
+    ),
+  );
+
+  /// While recording: turn round, or (being led back) go somewhere else.
+  Widget _turnButton() => ListenableBuilder(
+    listenable: widget.services!.follower,
+    builder: (context, _) => widget.services!.guidingHome
+        ? NewDestinationButton(services: widget.services!, height: 64)
+        : _takeMeBackButton(height: 64),
+  );
+
   /// Take me back / Save and the main Record / Stop button.
   Widget _actions(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -471,26 +518,10 @@ class _RecordScreenState extends State<RecordScreen> {
             padding: const EdgeInsets.only(bottom: 8),
             child: Row(
               children: [
-                Expanded(
-                  child: SizedBox(
-                    height: 56,
-                    child: FilledButton.icon(
-                      key: const Key('take_me_back'),
-                      onPressed: _takeMeBack,
-                      icon: const Icon(Icons.u_turn_left),
-                      label: const Text('Take me back'),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFF1E6FE8),
-                        foregroundColor: Colors.white,
-                        textStyle: const TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
+                if (!rec.isBackAtStart) ...[
+                  Expanded(child: _takeMeBackButton()),
+                  const SizedBox(width: 12),
+                ],
                 Expanded(
                   child: SizedBox(
                     height: 56,
@@ -528,18 +559,32 @@ class _RecordScreenState extends State<RecordScreen> {
                 ),
               ),
             ),
-            _ => FilledButton.icon(
-              key: const Key('stop'),
-              onPressed: _confirmStop,
-              icon: const Icon(Icons.stop),
-              label: const Text('Stop'),
-              style: FilledButton.styleFrom(
-                backgroundColor: cs.inverseSurface,
-                textStyle: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w600,
+            _ => Row(
+              children: [
+                if (_canTurn) ...[
+                  Expanded(flex: 3, child: _turnButton()),
+                  const SizedBox(width: 12),
+                ],
+                Expanded(
+                  flex: 2,
+                  child: SizedBox(
+                    height: 64,
+                    child: FilledButton.icon(
+                      key: const Key('stop'),
+                      onPressed: _confirmStop,
+                      icon: const Icon(Icons.stop),
+                      label: const Text('Stop'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: cs.inverseSurface,
+                        textStyle: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
-              ),
+              ],
             ),
           },
         ),

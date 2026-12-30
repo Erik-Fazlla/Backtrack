@@ -75,20 +75,18 @@ Future<void> main() async {
         ? follower.fixes
         : location.positions(background: false),
   );
-  runApp(
-    BacktrackApp(
-      services: AppServices(
-        recorder: recorder,
-        repo: repo,
-        location: location,
-        settings: settings,
-        maps: maps,
-        gps: gps,
-        follower: follower,
-        heading: HeadingService(),
-      ),
-    ),
+  final services = AppServices(
+    recorder: recorder,
+    repo: repo,
+    location: location,
+    settings: settings,
+    maps: maps,
+    gps: gps,
+    follower: follower,
+    heading: HeadingService(),
   );
+  runApp(BacktrackApp(services: services));
+  await services.resumeGuiding();
 }
 
 class BacktrackApp extends StatelessWidget {
@@ -133,8 +131,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    // Guiding may have been resumed before this screen existed.
+    _guiding = widget.services.follower.active;
     WidgetsBinding.instance.addObserver(this);
-    widget.services.recorder.addListener(_syncGps);
+    widget.services.recorder.addListener(_onRecorder);
     widget.services.follower.addListener(_onFollower);
     widget.services.settings?.addListener(_onSettings);
     // A height file may have just been added: check saved altitudes with it.
@@ -146,7 +146,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    widget.services.recorder.removeListener(_syncGps);
+    widget.services.recorder.removeListener(_onRecorder);
     widget.services.follower.removeListener(_onFollower);
     widget.services.settings?.removeListener(_onSettings);
     widget.services.maps?.removeListener(_correctAltitudes);
@@ -164,6 +164,18 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     } finally {
       _restarting = false;
     }
+  }
+
+  late bool _goingBack = widget.services.recorder.goingBack;
+
+  void _onRecorder() {
+    final r = widget.services.recorder;
+    if (_goingBack != r.goingBack) {
+      _goingBack = r.goingBack;
+      // Off to a new destination: show the recording.
+      if (!_goingBack && r.active) setState(() => _tab = 0);
+    }
+    _syncGps();
   }
 
   bool _guiding = false;

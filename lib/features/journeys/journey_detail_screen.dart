@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../app_services.dart';
 import '../../core/elevation.dart';
 import '../../core/geo.dart';
+import '../../core/route.dart';
 import '../../services/display_trail.dart';
 import '../../services/ground_altitude.dart';
 import '../../services/journey_repo.dart';
@@ -37,6 +38,10 @@ class _JourneyDetailScreenState extends State<JourneyDetailScreen> {
 
   /// What the map draws: snapped to paths when that setting is on.
   List<TrackPoint> _shown = const [];
+  List<RouteLeg> _shownLegs = RouteLeg.single;
+
+  /// Going and returning parts.
+  List<RouteLeg> _legs = RouteLeg.single;
 
   /// The trail with real ground heights, for the elevation chart.
   List<TrackPoint> _heights = const [];
@@ -56,21 +61,28 @@ class _JourneyDetailScreenState extends State<JourneyDetailScreen> {
   }
 
   Future<void> _reshape() async {
-    final shown = await displayTrail(widget.services, _pts);
-    if (mounted) setState(() => _shown = shown);
+    final (shown, legs) = await displayRoute(widget.services, _pts, _legs);
+    if (!mounted) return;
+    setState(() {
+      _shown = shown;
+      _shownLegs = legs;
+    });
   }
 
   Future<void> _load() async {
     final j = await repo.journey(widget.journeyId);
     final cats = await repo.categories();
     final pts = await repo.points(widget.journeyId);
+    final legs = await repo.legs(widget.journeyId);
     if (!mounted) return;
     setState(() {
       _j = j;
       _cats = cats;
       _cat = cats.where((c) => c.id == j?.categoryId).firstOrNull;
       _pts = pts;
+      _legs = legs;
       _shown = pts;
+      _shownLegs = legs;
       _heights = pts;
     });
     await _reshape();
@@ -123,13 +135,22 @@ class _JourneyDetailScreenState extends State<JourneyDetailScreen> {
         MaterialPageRoute(
           builder: (_) => FollowScreen(
             services: widget.services,
-            trail: _pts,
+            // In parts: the direct way, not every step there and back.
+            trail: _legs.length > 1 ? wayHome(_pts, _legs).line : _pts,
             title: _j!.name,
             color: colorOf(_cat?.color ?? 0xFFFF6B00),
             towardStart: towardStart,
           ),
         ),
       );
+
+  List<(double, Color)> _chartParts() => [
+        for (final l in _legs)
+          (
+            trailDistance(_pts.sublist(0, l.start)),
+            l.back ? TrailView.backColor : TrailView.outColor,
+          ),
+      ];
 
   @override
   Widget build(BuildContext context) {
@@ -139,9 +160,12 @@ class _JourneyDetailScreenState extends State<JourneyDetailScreen> {
           appBar: AppBar(),
           body: const Center(child: CircularProgressIndicator()));
     }
-    final color = colorOf(_cat?.color ?? 0xFFFF6B00);
+    final category = colorOf(_cat?.color ?? 0xFFFF6B00);
+    final twoWay = hasWayBack(_legs);
+    final color = twoWay ? TrailView.outColor : category;
     final t = Theme.of(context).textTheme;
-    final line = _shown.length >= 2 ? _shown : _pts;
+    final (line, legs) =
+        _shown.length >= 2 ? (_shown, _shownLegs) : (_pts, _legs);
 
     return Scaffold(
       appBar: AppBar(
@@ -180,6 +204,7 @@ class _JourneyDetailScreenState extends State<JourneyDetailScreen> {
                 : TrailView(
                     controller: _map,
                     points: line,
+                    legs: legs,
                     color: color,
                     maps: widget.services.maps,
                     settings: widget.services.settings,
@@ -197,7 +222,7 @@ class _JourneyDetailScreenState extends State<JourneyDetailScreen> {
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
             child: Row(
               children: [
-                CircleAvatar(radius: 6, backgroundColor: color),
+                CircleAvatar(radius: 6, backgroundColor: category),
                 const SizedBox(width: 8),
                 Flexible(
                   child: Text(
@@ -208,6 +233,37 @@ class _JourneyDetailScreenState extends State<JourneyDetailScreen> {
               ],
             ),
           ),
+          if (twoWay)
+            Padding(
+              key: const Key('two_way'),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Wrap(
+                spacing: 20,
+                runSpacing: 4,
+                children: [
+                  for (final (name, back, c) in const [
+                    ('Going', false, TrailView.outColor),
+                    ('Returning', true, TrailView.backColor),
+                  ])
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 20,
+                          height: 5,
+                          decoration: BoxDecoration(
+                            color: c,
+                            borderRadius: BorderRadius.circular(3),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text('$name '
+                            '${formatDistance(legDistance(_pts, _legs, back: back))}'),
+                      ],
+                    ),
+                ],
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.all(8),
             child: Wrap(
@@ -229,7 +285,11 @@ class _JourneyDetailScreenState extends State<JourneyDetailScreen> {
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(8, 8, 20, 8),
-            child: ElevationChart(profile: elevationProfile(_heights), color: color),
+            child: ElevationChart(
+              profile: elevationProfile(_heights),
+              color: color,
+              parts: twoWay ? _chartParts() : const [],
+            ),
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),

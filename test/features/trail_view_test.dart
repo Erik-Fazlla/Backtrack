@@ -1,6 +1,9 @@
 import 'dart:math' as math;
 
+import 'package:backtrack/core/elevation.dart';
 import 'package:backtrack/core/geo.dart';
+import 'package:backtrack/core/route.dart';
+import 'package:backtrack/features/journeys/elevation_chart.dart';
 import 'package:backtrack/features/map/map_compass.dart';
 import 'package:backtrack/features/map/map_geometry.dart';
 import 'package:backtrack/features/map/trail_view.dart';
@@ -68,6 +71,34 @@ void main() {
 
   test('a growing trail is sent in blocks', () {
     expect([0, 49, 50, 149].map(settledCount), [0, 0, 50, 100]);
+  });
+
+  test('going and returning: two lines, side by side', () {
+    final pts = [for (var i = 0; i < 6; i++) p(38 + i * 0.001, 23)];
+    final f = routeGeoJson(
+        pts, const [RouteLeg(0, back: false), RouteLeg(4, back: true)],
+        out: '#00f', back: '#0f0', width: 6, twoWay: true)['features'] as List;
+    final props = [for (final x in f) (x as Map)['properties'] as Map];
+    expect(props.map((x) => x['color']), ['#00f', '#0f0']);
+    expect(props.map((x) => x['offset']), [3, 3]);
+    List line(int i) =>
+        (((f[i] as Map)['geometry'] as Map)['coordinates'] as List).single
+            as List;
+    expect(line(1).first, line(0).last);
+  });
+
+  test('altitude chart in parts has no gaps', () {
+    final prof = [
+      for (var i = 0; i <= 10; i++) ProfilePoint(i * 100.0, 50.0 + i)
+    ];
+    const a = Color(0xFF0000FF), b = Color(0xFF00FF00);
+    final s =
+        ElevationChart.split(prof, const [(0, a), (450, b), (700, a)], b);
+    expect(s.map((x) => x.$1), [a, b, a]);
+    expect(s[0].$2.last, same(s[1].$2.first));
+    expect(s[1].$2.last, same(s[2].$2.first));
+    expect(s.last.$2.last, same(prof.last));
+    expect(ElevationChart.split(prof, const [], a).single.$2, prof);
   });
 
   group('compass', () {

@@ -4,15 +4,18 @@ import 'package:flutter/material.dart';
 
 import '../../app_services.dart';
 import '../../core/geo.dart';
+import '../../core/route.dart';
 import '../../core/trail_guide.dart';
 import '../../services/display_trail.dart';
 import '../../services/location_service.dart';
+import '../../services/recorder.dart';
 import '../../services/trail_follower.dart';
 import '../journeys/format.dart';
 import '../map/map_compass.dart';
 import '../map/map_geometry.dart';
 import '../map/report_height.dart';
 import '../map/trail_view.dart';
+import 'new_destination_button.dart';
 
 /// Follow a trail back to its start (or on to its end): your live position
 /// on the trail, an arrow along the path, distance left and progress. Works
@@ -26,7 +29,11 @@ class FollowScreen extends StatefulWidget {
     required this.title,
     this.color = const Color(0xFFFF6B00),
     this.towardStart = true,
+    this.alongM,
   });
+
+  /// How far along the trail you are, when known.
+  final double? alongM;
 
   final AppServices services;
   final List<TrackPoint> trail;
@@ -99,6 +106,7 @@ class _FollowScreenState extends State<FollowScreen> {
       title: widget.title,
       color: widget.color.toARGB32(),
       towardStart: towardStart ?? widget.towardStart,
+      alongM: fresh ? widget.alongM : null,
     );
     if (fresh && mounted && _f.active) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -127,8 +135,36 @@ class _FollowScreenState extends State<FollowScreen> {
     }
   }
 
+  Recorder get _rec => widget.services.recorder;
+
+  /// This is the way home of the running recording: it is recorded too.
+  bool get _home => _rec.isHome(widget.trail);
+
+  /// ...and it was, until you arrived.
+  bool _wasHome = false;
+
+  /// The way home, plus what you have walked of it so far.
+  (List<TrackPoint>, List<RouteLeg>) get _line {
+    if (!_wasHome || !_rec.goingBack) return (_shown, RouteLeg.single);
+    return (
+      [..._shown, ..._rec.points.skip(_rec.legs.last.start)],
+      [
+        const RouteLeg(0, back: false),
+        RouteLeg(_shown.length, back: true),
+      ],
+    );
+  }
+
   Future<void> _stop() async {
-    await _f.stop();
+    if (!_f.active) {
+      // Could not start, or has ended: only leave. Recording goes on.
+    } else if (_home) {
+      if (!await confirmStopAll(context)) return;
+      await _f.stop();
+      await _rec.stop();
+    } else {
+      await _f.stop();
+    }
     if (mounted) Navigator.pop(context);
   }
 
@@ -136,7 +172,12 @@ class _FollowScreenState extends State<FollowScreen> {
   Widget build(BuildContext context) {
     final settings = widget.services.settings;
     return ListenableBuilder(
-      listenable: Listenable.merge([_f, ?settings, ?widget.services.heading]),
+      listenable: Listenable.merge([
+        _f,
+        _rec,
+        ?settings,
+        ?widget.services.heading,
+      ]),
       builder: (context, _) => _layout(context),
     );
   }
@@ -173,9 +214,13 @@ class _FollowScreenState extends State<FollowScreen> {
     onFlip: (v) =>
         _f.active ? _f.setTowardStart(v) : _start(towardStart: v),
     onStop: _stop,
+    home: _home,
+    wasHome: _wasHome,
+    services: widget.services,
   );
 
   Widget _layout(BuildContext context) {
+    if (_home) _wasHome = true;
     final settings = widget.services.settings;
     final full = settings?.fullMap ?? false;
     final cs = Theme.of(context).colorScheme;
@@ -258,13 +303,16 @@ class _FollowScreenState extends State<FollowScreen> {
     final cs = Theme.of(context).colorScheme;
     final full = settings?.fullMap ?? false;
     final controlsBottom = full ? _panelHeight + 24 : 12.0;
+    final (line, legs) = _line;
     return Stack(
       children: [
         Positioned.fill(
           child: TrailView(
             key: _mapKey,
             controller: _map,
-            points: _shown,
+            points: line,
+            legs: legs,
+            live: _home,
             color: widget.color,
             lineWidth: 6,
             maps: maps,
@@ -279,6 +327,7 @@ class _FollowScreenState extends State<FollowScreen> {
             me: _mine ? _f.me : null,
             heading: widget.services.heading,
             endPin: TrailPin.finish,
+            endAt: _shown.lastOrNull,
             creditBottom: controlsBottom,
             onUserMove: () {
               if (_follow) setState(() => _follow = false);
@@ -345,9 +394,16 @@ class _GuidancePanel extends StatelessWidget {
     required this.onFlip,
     required this.onStop,
     required this.onRetry,
+    required this.home,
+    required this.wasHome,
+    required this.services,
     this.problem,
     this.compassDeg,
   });
+
+  /// Leading home the recording that is running / that has just ended.
+  final bool home, wasHome;
+  final AppServices services;
 
   /// Why guiding could not start.
   final String? problem;
@@ -391,7 +447,11 @@ class _GuidancePanel extends StatelessWidget {
       body = Padding(
         padding: const EdgeInsets.all(16),
         child: Text(
-          towardStart ? 'You are back at the start.' : 'You reached the end.',
+          wasHome
+              ? 'You are back at the start. Your whole walk is recorded.'
+              : towardStart
+              ? 'You are back at the start.'
+              : 'You reached the end.',
           key: const Key('arrived'),
           style: t.titleLarge,
           textAlign: TextAlign.center,
@@ -472,15 +532,19 @@ class _GuidancePanel extends StatelessWidget {
             child: Row(
               children: [
                 Expanded(
-                  child: SegmentedButton<bool>(
-                    showSelectedIcon: false,
-                    segments: const [
-                      ButtonSegment(value: true, label: Text('To start')),
-                      ButtonSegment(value: false, label: Text('To end')),
-                    ],
-                    selected: {towardStart},
-                    onSelectionChanged: (v) => onFlip(v.first),
-                  ),
+                  child: home
+                      ? NewDestinationButton(services: services, leave: true)
+                      : wasHome
+                      ? const SizedBox()
+                      : SegmentedButton<bool>(
+                          showSelectedIcon: false,
+                          segments: const [
+                            ButtonSegment(value: true, label: Text('To start')),
+                            ButtonSegment(value: false, label: Text('To end')),
+                          ],
+                          selected: {towardStart},
+                          onSelectionChanged: (v) => onFlip(v.first),
+                        ),
                 ),
                 const SizedBox(width: 12),
                 OutlinedButton.icon(

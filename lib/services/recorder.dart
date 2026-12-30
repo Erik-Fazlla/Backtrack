@@ -6,6 +6,7 @@ import '../core/geo.dart';
 import '../core/gps_gate.dart';
 import '../core/kalman.dart';
 import '../core/point_filter.dart';
+import '../core/route.dart';
 import 'track_store.dart';
 
 enum RecState { idle, waitingForFix, recording, stopped }
@@ -63,6 +64,50 @@ class Recorder extends ChangeNotifier {
   final List<TrackPoint> _points = [];
   List<TrackPoint> get points => List.unmodifiable(_points);
 
+  List<RouteLeg> _legs = RouteLeg.single;
+
+  /// The parts walked so far: going, returning, going somewhere else...
+  List<RouteLeg> get legs => _legs;
+  bool get goingBack => _legs.last.back;
+  bool get active => _wantsGps;
+
+  /// The way back to the start from here.
+  WayHome get home => wayHome(_points, _legs);
+
+  /// Its line stays the same while you walk it back.
+  List<TrackPoint>? _homeLine;
+
+  /// Far enough into this way back that reaching the start means arriving.
+  bool get underWayBack =>
+      goingBack &&
+      _points.skip(_legs.last.start).any(
+          (p) => distanceBetween(p, _points[_legs.last.start]) >= 30);
+
+  /// Is [trail] the way home of the recording that is running?
+  bool isHome(List<TrackPoint> trail) {
+    if (!active || !goingBack) return false;
+    final h = _homeLine ??= home.line;
+    return h.length == trail.length &&
+        h.isNotEmpty &&
+        h.first.time == trail.first.time &&
+        h.last.time == trail.last.time;
+  }
+
+  /// Back where it began, on the way back.
+  bool get isBackAtStart =>
+      goingBack &&
+      _points.length - _legs.last.start > 1 &&
+      distanceBetween(_points.last, _points.first) < 40;
+
+  /// Turn round, or off to a new destination ([back] false). Recording goes on.
+  void turnTo({required bool back}) {
+    if (!active || _points.length < 2 || back == goingBack) return;
+    _legs = turn(_legs, back: back, count: _points.length);
+    _homeLine = null;
+    _writes = _writes.then((_) => store.appendTurn(back: back));
+    notifyListeners();
+  }
+
   TrackPoint? _latest;
   /// Latest raw fix (even rejected ones) for the "you are here" dot.
   TrackPoint? get latest => _latest;
@@ -84,6 +129,8 @@ class Recorder extends ChangeNotifier {
   Future<void> start(
       {bool gpsReady = false, List<TrackPoint> prelude = const []}) async {
     _points.clear();
+    _legs = RouteLeg.single;
+    _homeLine = null;
     _lastGood = null;
     _recent.clear();
     _distanceM = 0;
@@ -109,6 +156,8 @@ class Recorder extends ChangeNotifier {
     _points
       ..clear()
       ..addAll(s.points);
+    _legs = s.legs;
+    _homeLine = null;
     _distanceM = trailDistance(_points);
     _startedAt = _points.first.time;
     _filter.reset();
@@ -244,6 +293,18 @@ class Recorder extends ChangeNotifier {
   }
 
   Future<void> stop() async {
+    if (!active || _stopping) return;
+    _stopping = true;
+    try {
+      await _stop();
+    } finally {
+      _stopping = false;
+    }
+  }
+
+  bool _stopping = false;
+
+  Future<void> _stop() async {
     await _sub?.cancel();
     _sub = null;
     // The last few metres are usually under the spacing threshold and would

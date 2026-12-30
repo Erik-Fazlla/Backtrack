@@ -22,8 +22,9 @@ const tell = m => window.Backtrack?.postMessage(JSON.stringify(m));
 const base = location.origin;
 let map, home;
 
-// trail: [[lon,lat],...]; called by the app once the page is up.
-window.showJourney = async ({trail, color, dark, mapMaxZoom, terrainMaxZoom, height, bottom}) => {
+// trail: [[lon,lat],...]; lines: GeoJSON parts with color, width, edge and
+// offset; called by the app once the page is up.
+window.showJourney = async ({trail, lines, dark, mapMaxZoom, terrainMaxZoom, height, bottom}) => {
   document.documentElement.style.setProperty('--bottom', `${bottom ?? 0}px`);
   const layers = await (await fetch(`${base}/style/${dark ? 'dark' : 'light'}.json`)).json();
   const bounds = trail.reduce((b, p) => b.extend(p), new gl.LngLatBounds(trail[0], trail[0]));
@@ -31,8 +32,8 @@ window.showJourney = async ({trail, color, dark, mapMaxZoom, terrainMaxZoom, hei
   const line = id => ({id, type: 'line', source: 'trail', layout: {'line-cap': 'round', 'line-join': 'round'}});
   // Last: over the street names, which otherwise break up the line.
   layers.push(
-    {...line('trail-edge'), paint: {'line-color': '#fff', 'line-width': 9}},
-    {...line('trail'), paint: {'line-color': color, 'line-width': 5.5}});
+    {...line('trail-edge'), paint: {'line-color': '#fff', 'line-width': ['get', 'edge'], 'line-offset': ['get', 'offset']}},
+    {...line('trail'), paint: {'line-color': ['get', 'color'], 'line-width': ['get', 'width'], 'line-offset': ['get', 'offset']}});
   layers.splice(firstRoad, 0, {
     id: 'hills', type: 'hillshade', source: 'hills',
     paint: {'hillshade-exaggeration': 0.55, 'hillshade-shadow-color': dark ? '#000' : '#4b5a52'},
@@ -49,7 +50,7 @@ window.showJourney = async ({trail, color, dark, mapMaxZoom, terrainMaxZoom, hei
         protomaps: {type: 'vector', tiles: [`${base}/map/{z}/{x}/{y}`], maxzoom: mapMaxZoom,
           attribution: '© OpenStreetMap, Protomaps'},
         ground: dem, hills: {...dem, attribution: ''},
-        trail: {type: 'geojson', data: {type: 'Feature', properties: {}, geometry: {type: 'LineString', coordinates: trail}}},
+        trail: {type: 'geojson', data: lines},
       },
       layers,
       terrain: {source: 'ground', exaggeration: height ?? 1.5},
