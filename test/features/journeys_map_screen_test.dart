@@ -43,7 +43,9 @@ void main() {
         home: JourneysMapScreen(
             services:
                 AppServices(recorder: rec, repo: repo, showTiles: false))));
-    for (var i = 0; i < 8; i++) {
+    // Loading takes longer on a busy PC: wait for it, up to 3 s.
+    final empty = find.text('Saved journeys will appear here.');
+    for (var i = 0; i < 8 || (i < 100 && empty.evaluate().isNotEmpty); i++) {
       await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 30)));
       await tester.pump();

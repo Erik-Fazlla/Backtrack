@@ -118,6 +118,14 @@ void main() {
     await settle();
     expect(find.text('Waiting for GPS…'), findsOneWidget);
     expect(find.text('To start'), findsOneWidget);
+    // Guiding goes on without its screen, so end it: back to the journey.
+    expect(services.follower.active, isTrue);
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.byKey(const Key('stop_guiding')));
+    await settle(12);
+    expect(services.follower.active, isFalse);
+    expect(find.text('Elevation'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
     rec.dispose();
