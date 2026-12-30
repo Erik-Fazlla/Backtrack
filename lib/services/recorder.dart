@@ -140,6 +140,23 @@ class Recorder extends ChangeNotifier {
     });
   }
 
+  bool get _wantsGps =>
+      _state == RecState.waitingForFix || _state == RecState.recording;
+
+  /// The GPS stream died while recording (Location was switched off).
+  bool get gpsBroken => _wantsGps && _error != null;
+
+  /// Let go of the GPS so the app's one stream can be opened again.
+  Future<void> pauseGps() async {
+    final sub = _sub;
+    _sub = null;
+    await sub?.cancel();
+  }
+
+  void resumeGps() {
+    if (_wantsGps && _sub == null) _listen();
+  }
+
   /// Disk writes are chained so points land in order even when fixes
   /// arrive faster than the file system flushes.
   Future<void> _writes = Future.value();

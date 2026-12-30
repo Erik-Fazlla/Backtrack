@@ -9,7 +9,9 @@ import 'package:backtrack/services/app_settings.dart';
 import 'package:backtrack/services/gps_monitor.dart';
 import 'package:backtrack/services/journey_repo.dart';
 import 'package:backtrack/services/recorder.dart';
+import 'package:backtrack/main.dart';
 import 'package:backtrack/services/track_store.dart';
+import 'package:backtrack/services/trail_follower.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
@@ -43,7 +45,8 @@ void main() {
     }
   }
 
-  Future<(AppServices, Recorder)> services(WidgetTester t) async {
+  Future<(AppServices, Recorder)> services(WidgetTester t,
+      {TrailFollower? follower}) async {
     t.view
       ..physicalSize = const Size(360, 800)
       ..devicePixelRatio = 1
@@ -69,6 +72,7 @@ void main() {
           repo: repo,
           settings: settings,
           gps: gps,
+          follower: follower,
           showTiles: false),
       rec
     );
@@ -93,23 +97,90 @@ void main() {
     });
   });
 
-  testWidgets('Follow', (t) async {
-    final (s, _) = await services(t);
-    final fixes = StreamController<TrackPoint>();
+  final trail = [for (var i = 0; i < 20; i++) at(i)];
+  // Walks east, away from the trail's end, one step a second.
+  void walkOff(StreamController<TrackPoint> gps, int metres) {
+    for (var i = 0; i <= metres; i++) {
+      gps.add(TrackPoint(
+          lat: trail.last.lat,
+          lon: 23.7 + i / 87600,
+          accuracyM: 4,
+          time: t0.add(Duration(seconds: i))));
+    }
+  }
+
+  testWidgets('Follow, off the trail', (t) async {
+    final fixes = StreamController<TrackPoint>.broadcast(sync: true);
+    final (s, _) = await services(t,
+        follower: TrailFollower(positions: () => fixes.stream));
     await t.pumpWidget(MaterialApp(
-        home: FollowScreen(
-            services: s,
-            trail: [for (var i = 0; i < 20; i++) at(i)],
-            title: 'Walk',
-            positions: () => fixes.stream)));
+        home: FollowScreen(services: s, trail: trail, title: 'Walk')));
     await t.pump();
     await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expectApart(t, {
+      'note about the buzz': find.textContaining('That buzz means'),
+      'direction': find.byType(SegmentedButton<bool>),
+      'stop': find.byKey(const Key('stop_guiding')),
+    });
+    await t.pump(const Duration(seconds: 6));
+    await t.pump(const Duration(seconds: 6));
+    await t.pump(const Duration(seconds: 1));
+    walkOff(fixes, 45);
+    await t.pump();
+    await t.pump();
+    expect(find.textContaining('Off trail:'), findsOneWidget);
     expectApart(t, {
       'back': find.byType(BackButton),
       'exit full screen': find.byTooltip('Exit full screen'),
+      'banner': find.byKey(const Key('off_trail_banner')),
       'back to me': find.byTooltip('Back to me'),
-      'panel': find.byType(SegmentedButton<bool>),
+      'direction': find.byType(SegmentedButton<bool>),
+      'stop': find.byKey(const Key('stop_guiding')),
     });
+    await t.tap(find.byKey(const Key('stop_guiding')));
+    // Closing the GPS stream needs the real event loop.
+    await t.runAsync(() => Future<void>.delayed(Duration.zero));
+    await t.pump();
+    await t.pump();
+    expect(s.follower.active, isFalse);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('leaving the guiding screen keeps guiding', (t) async {
+    final fixes = StreamController<TrackPoint>.broadcast(sync: true);
+    final (s, _) = await services(t,
+        follower: TrailFollower(positions: () => fixes.stream));
+    await t.pumpWidget(MaterialApp(home: AppShell(services: s)));
+    await t.pump();
+    final nav = t.state<NavigatorState>(find.byType(Navigator));
+    nav.push(MaterialPageRoute<void>(
+        builder: (_) =>
+            FollowScreen(services: s, trail: trail, title: 'Walk')));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    nav.pop();
+    await t.pump();
+    await t.pump(const Duration(seconds: 6));
+    await t.pump(const Duration(seconds: 1));
+    await t.pump(const Duration(seconds: 6));
+    await t.pump(const Duration(seconds: 1));
+    expect(s.follower.active, isTrue);
+    expect(find.byKey(const Key('follow_bar')), findsOneWidget);
+    walkOff(fixes, 45);
+    await t.pump();
+    expect(find.textContaining('Off trail,'), findsOneWidget);
+    expectApart(t, {
+      'record': find.byKey(const Key('record')),
+      'stop': find.text('Stop'),
+    });
+    await t.tap(find.text('Stop'));
+    // Closing the GPS stream needs the real event loop.
+    await t.runAsync(() => Future<void>.delayed(Duration.zero));
+    await t.pump();
+    await t.pump();
+    expect(s.follower.active, isFalse);
+    expect(find.byKey(const Key('follow_bar')), findsNothing);
     await t.pumpWidget(const SizedBox());
   });
 }

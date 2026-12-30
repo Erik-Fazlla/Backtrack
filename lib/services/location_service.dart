@@ -52,6 +52,10 @@ class LocationService {
   /// [background]: run inside a foreground service with a notification so
   /// it keeps going with the screen off (recording). False for the GPS
   /// warm-up while the app is open: no notification, stops with the app.
+  ///
+  /// geolocator keeps ONE stream for the whole app: whoever listens first
+  /// decides its settings. End a foreground-only stream before asking for a
+  /// background one, or you silently get the foreground one.
   Stream<TrackPoint> positions(
       {int distanceFilterM = 0, bool fused = false, bool background = true}) {
     final LocationSettings settings = Platform.isAndroid
@@ -69,8 +73,13 @@ class LocationService {
             foregroundNotificationConfig: !background
                 ? null
                 : const ForegroundNotificationConfig(
-              notificationTitle: 'Backtrack is recording',
-              notificationText: 'Your trail is being saved, even offline.',
+              // The first listener's text stays while recording or guiding
+              // goes on, so it must be true for both.
+              notificationTitle: 'Backtrack is on',
+              notificationText:
+                  'Following your position, also with the screen locked.',
+              notificationIcon: AndroidResource(
+                  name: 'ic_stat_guide', defType: 'drawable'),
               notificationChannelName: 'Trail recording',
               enableWakeLock: true,
               setOngoing: true,

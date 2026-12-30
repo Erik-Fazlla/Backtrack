@@ -9,6 +9,7 @@
 html,body,#map{margin:0;height:100%;background:#cfe3f5;overflow:hidden}
 .dot{width:16px;height:16px;border-radius:50%;border:3px solid #fff;box-shadow:0 1px 5px #0007}
 .maplibregl-ctrl-attrib{font-size:10px}
+.maplibregl-ctrl-bottom-right{margin-bottom:var(--bottom,0px)}
 </style>
 </head>
 <body>
@@ -22,13 +23,14 @@ const base = location.origin;
 let map, home;
 
 // trail: [[lon,lat],...]; called by the app once the page is up.
-window.showJourney = async ({trail, color, dark, mapMaxZoom, terrainMaxZoom, height}) => {
+window.showJourney = async ({trail, color, dark, mapMaxZoom, terrainMaxZoom, height, bottom}) => {
+  document.documentElement.style.setProperty('--bottom', `${bottom ?? 0}px`);
   const layers = await (await fetch(`${base}/style/${dark ? 'dark' : 'light'}.json`)).json();
   const bounds = trail.reduce((b, p) => b.extend(p), new gl.LngLatBounds(trail[0], trail[0]));
-  const firstLabel = layers.findIndex(l => l.type === 'symbol');
   const firstRoad = layers.findIndex(l => l.id.startsWith('roads_'));
   const line = id => ({id, type: 'line', source: 'trail', layout: {'line-cap': 'round', 'line-join': 'round'}});
-  layers.splice(firstLabel, 0,
+  // Last: over the street names, which otherwise break up the line.
+  layers.push(
     {...line('trail-edge'), paint: {'line-color': '#fff', 'line-width': 9}},
     {...line('trail'), paint: {'line-color': color, 'line-width': 5.5}});
   layers.splice(firstRoad, 0, {

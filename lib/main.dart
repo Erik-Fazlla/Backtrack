@@ -5,11 +5,13 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'app_services.dart';
+import 'features/follow/follow_bar.dart';
 import 'features/journeys/journeys_map_screen.dart';
 import 'features/journeys/library_screen.dart';
 import 'features/record/record_screen.dart';
 import 'services/app_settings.dart';
 import 'services/gps_monitor.dart';
+import 'services/guide_alerts.dart';
 import 'services/ground_altitude.dart';
 import 'services/heading_service.dart';
 import 'services/journey_repo.dart';
@@ -17,6 +19,7 @@ import 'services/location_service.dart';
 import 'services/offline_maps.dart';
 import 'services/recorder.dart';
 import 'services/track_store.dart';
+import 'services/trail_follower.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -59,6 +62,19 @@ Future<void> main() async {
   await recorder.restore();
   final last = recorder.points.isEmpty ? null : recorder.points.last;
   maps.useFor(last?.lat, last?.lon);
+  late final GpsMonitor gps;
+  final follower = TrailFollower(
+    positions: location.positions,
+    releaseGps: () => gps.stop(),
+    alerts: PhoneGuideAlerts(),
+    logDir: Directory('${base.path}/sessions'),
+  );
+  // While guiding, the indicator listens in instead of opening its own GPS.
+  gps = GpsMonitor(
+    positions: () => follower.active
+        ? follower.fixes
+        : location.positions(background: false),
+  );
   runApp(
     BacktrackApp(
       services: AppServices(
@@ -67,7 +83,8 @@ Future<void> main() async {
         location: location,
         settings: settings,
         maps: maps,
-        gps: GpsMonitor(positions: () => location.positions(background: false)),
+        gps: gps,
+        follower: follower,
         heading: HeadingService(),
       ),
     ),
@@ -118,6 +135,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     widget.services.recorder.addListener(_syncGps);
+    widget.services.follower.addListener(_onFollower);
     widget.services.settings?.addListener(_onSettings);
     // A height file may have just been added: check saved altitudes with it.
     widget.services.maps?.addListener(_correctAltitudes);
@@ -129,12 +147,35 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     widget.services.recorder.removeListener(_syncGps);
+    widget.services.follower.removeListener(_onFollower);
     widget.services.settings?.removeListener(_onSettings);
     widget.services.maps?.removeListener(_correctAltitudes);
     super.dispose();
   }
 
   void _onSettings() => setState(() {});
+
+  bool _restarting = false;
+  Future<void> _restartGps() async {
+    if (_restarting) return;
+    _restarting = true;
+    try {
+      await restartGps(widget.services.follower, widget.services.recorder);
+    } finally {
+      _restarting = false;
+    }
+  }
+
+  bool _guiding = false;
+
+  /// Guiding began or ended: the GPS indicator needs its other source.
+  Future<void> _onFollower() async {
+    final guiding = widget.services.follower.active;
+    if (guiding == _guiding) return;
+    setState(() => _guiding = guiding);
+    await widget.services.gps?.stop();
+    if (mounted) _syncGps();
+  }
 
   bool _correcting = false;
   Future<void> _correctAltitudes() async {
@@ -152,6 +193,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _foreground = state == AppLifecycleState.resumed;
+    if (_foreground) _restartGps();
     _syncGps();
   }
 
@@ -196,7 +238,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         ],
       ),
       // Full-screen map on the Record tab hides the tab bar.
-      bottomNavigationBar: (_tab == 0 && (s.settings?.fullMap ?? false))
+      bottomNavigationBar: _bottom(
+        s,
+        (_tab == 0 && (s.settings?.fullMap ?? false))
           ? null
           : NavigationBar(
               selectedIndex: _tab,
@@ -222,6 +266,19 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                 ),
               ],
             ),
+      ),
+    );
+  }
+
+  /// While guiding, a bar above the tabs leads back to the guiding screen.
+  Widget? _bottom(AppServices s, Widget? tabs) {
+    if (!_guiding) return tabs;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        FollowBar(services: s, bottomInset: tabs == null),
+        ?tabs,
+      ],
     );
   }
 }

@@ -72,7 +72,10 @@ class GpsMonitor extends ChangeNotifier {
       notifyListeners();
     });
     if (running) return;
-    if (!await _hasPermission()) {
+    final permitted = await _hasPermission();
+    // Stopped, or started twice, while waiting for the answer.
+    if (!_wanted || running) return;
+    if (!permitted) {
       _noPermission = true;
       notifyListeners();
       return;

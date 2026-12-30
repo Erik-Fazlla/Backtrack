@@ -1,15 +1,13 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:vibration/vibration.dart';
 
 import '../../app_services.dart';
 import '../../core/geo.dart';
-import '../../core/kalman.dart';
-import '../../core/point_filter.dart';
 import '../../core/trail_guide.dart';
 import '../../services/display_trail.dart';
+import '../../services/location_service.dart';
+import '../../services/trail_follower.dart';
 import '../journeys/format.dart';
 import '../map/map_compass.dart';
 import '../map/map_geometry.dart';
@@ -17,8 +15,9 @@ import '../map/report_height.dart';
 import '../map/trail_view.dart';
 
 /// Follow a trail back to its start (or on to its end): your live position
-/// on the trail, an arrow along the path, distance left, progress, and a
-/// vibration when you drift off the trail. Works fully offline.
+/// on the trail, an arrow along the path, distance left and progress. Works
+/// fully offline. The guiding itself is [TrailFollower]: it goes on when this
+/// screen is closed or the phone is locked.
 class FollowScreen extends StatefulWidget {
   const FollowScreen({
     super.key,
@@ -27,7 +26,6 @@ class FollowScreen extends StatefulWidget {
     required this.title,
     this.color = const Color(0xFFFF6B00),
     this.towardStart = true,
-    this.positions,
   });
 
   final AppServices services;
@@ -36,32 +34,23 @@ class FollowScreen extends StatefulWidget {
   final Color color;
   final bool towardStart;
 
-  /// Override the GPS stream (tests).
-  final Stream<TrackPoint> Function()? positions;
-
   @override
   State<FollowScreen> createState() => _FollowScreenState();
 }
 
 class _FollowScreenState extends State<FollowScreen> {
-  late final TrailGuide _guide = TrailGuide(widget.trail);
-  final _monitor = OffTrailMonitor();
-  final _filter = PointFilter();
-  final _smoother = PositionSmoother();
+  TrailFollower get _f => widget.services.follower;
   final _map = TrailViewController();
 
   /// Keeps the same native map when full screen is switched on and off.
   final _mapKey = GlobalKey(debugLabel: 'follow map');
-  StreamSubscription<TrackPoint>? _sub;
-
-  late bool _towardStart = widget.towardStart;
-  TrackPoint? _me;
-  TrailPosition? _pos;
-  bool _offTrail = false;
   bool _follow = true;
-  bool _arrived = false;
+  TrackPoint? _shownMe;
 
-  /// Height of the floating guidance panel in full screen.
+  /// Why guiding could not start (location off, no permission).
+  String? _problem;
+
+  /// Height of the guidance panel.
   double _panelHeight = 0;
 
   /// Drawn line (snapped when that setting is on). Guidance always uses
@@ -74,75 +63,116 @@ class _FollowScreenState extends State<FollowScreen> {
     displayTrail(widget.services, widget.trail).then((s) {
       if (mounted) setState(() => _shown = s);
     });
-    final src =
-        widget.positions ??
-        () =>
-            widget.services.location?.positions() ??
-            const Stream<TrackPoint>.empty();
-    _sub = src().listen(_onFix);
+    _f.addListener(_moved);
+    // After this frame: starting tells the tabs behind this screen.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _start());
   }
 
   @override
   void dispose() {
-    _sub?.cancel();
+    _f.removeListener(_moved);
     _map.dispose();
     super.dispose();
   }
 
-  void _onFix(TrackPoint raw) {
-    if (!_filter.accept(raw)) return;
-    final me = _smoother.update(raw);
-    final pos = _guide.locate(me);
-    final wasOff = _offTrail;
-    final off = _monitor.update(pos.offTrailM, DateTime.now());
-    if (off && !wasOff) _buzz(long: true);
-    if (!off && wasOff) _buzz(long: false);
-    final target = _towardStart ? widget.trail.first : widget.trail.last;
-    final arrived =
-        distanceBetween(me, target) < 15 &&
-        _guide.remainingM(pos, towardStart: _towardStart) < 25;
-    if (arrived && !_arrived) _buzz(long: false);
-    setState(() {
-      _me = me;
-      _pos = pos;
-      _offTrail = off;
-      _arrived = arrived;
-    });
+  Future<void> _start({bool? towardStart}) async {
+    final loc = widget.services.location;
+    final ready = _f.active || loc == null
+        ? LocationReadiness.ready
+        : await loc.ensureReady();
+    if (!mounted) return;
+    setState(
+      () => _problem = switch (ready) {
+        LocationReadiness.ready => null,
+        LocationReadiness.serviceOff =>
+          'Location is turned off. Turn it on to be guided.',
+        LocationReadiness.deniedForever =>
+          'Location permission is blocked. Allow it in app settings.',
+        LocationReadiness.denied =>
+          'Backtrack needs location permission to guide you.',
+      },
+    );
+    if (_problem != null) return;
+    final fresh = !(_f.active && _f.isOn(widget.trail));
+    await _f.start(
+      trail: widget.trail,
+      title: widget.title,
+      color: widget.color.toARGB32(),
+      towardStart: towardStart ?? widget.towardStart,
+    );
+    if (fresh && mounted && _f.active) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          // Above the panel: never over the arrow or Stop.
+          margin: EdgeInsets.fromLTRB(12, 0, 12, _panelHeight + 24),
+          content: const Text(
+            'That buzz means you left the trail. It also works with the '
+            'phone locked.',
+          ),
+        ),
+      );
+    }
+  }
+
+  void _moved() {
+    final me = _f.me;
+    if (me == null || identical(me, _shownMe)) return;
+    _shownMe = me;
+    // Nothing to draw while the phone is locked.
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (state != null && state != AppLifecycleState.resumed) return;
     if (_follow) {
       _map.move(me, zoom: math.max(_map.zoom ?? 15, 15), animate: true);
     }
   }
 
-  Future<void> _buzz({required bool long}) async {
-    try {
-      if (await Vibration.hasVibrator()) {
-        await Vibration.vibrate(pattern: long ? [0, 600, 200, 600] : [0, 150]);
-      }
-    } catch (_) {
-      // no vibrator: banner still shows
-    }
+  Future<void> _stop() async {
+    await _f.stop();
+    if (mounted) Navigator.pop(context);
   }
 
   @override
   Widget build(BuildContext context) {
     final settings = widget.services.settings;
     return ListenableBuilder(
-      listenable: Listenable.merge([?settings, ?widget.services.heading]),
+      listenable: Listenable.merge([_f, ?settings, ?widget.services.heading]),
       builder: (context, _) => _layout(context),
     );
   }
 
+  /// The guiding state belongs to this trail (not to an earlier one).
+  bool get _mine => _f.isOn(widget.trail);
+  bool get _offTrail => _mine && _f.active && _f.offTrail;
+
+  /// Red strip over the map, or null.
+  String? get _banner {
+    if (!_mine || !_f.active) return null;
+    if (_f.gpsLost) return 'No GPS signal. No warnings until it is back.';
+    if (_offTrail) {
+      return 'Off trail: ${_f.pos!.offTrailM.toStringAsFixed(0)} m '
+          'away. Follow the arrow back to the line.';
+    }
+    if (_f.wrongWay) {
+      return 'Wrong way: you are walking away from the '
+          '${_f.towardStart ? 'start' : 'end'}.';
+    }
+    return null;
+  }
+
   Widget _panel() => _GuidancePanel(
-    guide: _guide,
-    me: _me,
-    pos: _pos,
-    towardStart: _towardStart,
-    arrived: _arrived,
+    guide: _mine ? _f.guide : null,
+    me: _f.me,
+    pos: _f.pos,
+    problem: _problem,
+    onRetry: _start,
+    towardStart: _mine ? _f.towardStart : widget.towardStart,
+    arrived: _mine && _f.arrived,
+    active: _f.active,
     compassDeg: widget.services.heading?.heading,
-    onFlip: (v) => setState(() {
-      _towardStart = v;
-      _arrived = false;
-    }),
+    onFlip: (v) =>
+        _f.active ? _f.setTowardStart(v) : _start(towardStart: v),
+    onStop: _stop,
   );
 
   Widget _layout(BuildContext context) {
@@ -173,13 +203,16 @@ class _FollowScreenState extends State<FollowScreen> {
                   Positioned.fill(child: _mapArea(context, topInset: 12)),
                   Positioned(
                     right: 12,
-                    top: _offTrail ? 84 : 12,
+                    top: _banner != null ? 84 : 12,
                     child: toggle,
                   ),
                 ],
               ),
             ),
-            _panel(),
+            ReportHeight(
+              onHeight: (h) => setState(() => _panelHeight = h),
+              child: _panel(),
+            ),
           ],
         ),
       );
@@ -243,7 +276,7 @@ class _FollowScreenState extends State<FollowScreen> {
               height: size.height,
               maxZoom: 17,
             ),
-            me: _me,
+            me: _mine ? _f.me : null,
             heading: widget.services.heading,
             endPin: TrailPin.finish,
             creditBottom: controlsBottom,
@@ -252,7 +285,7 @@ class _FollowScreenState extends State<FollowScreen> {
             },
           ),
         ),
-        if (_offTrail)
+        if (_banner case final text?)
           Positioned(
             left: 12,
             right: 12,
@@ -264,8 +297,7 @@ class _FollowScreenState extends State<FollowScreen> {
               child: Padding(
                 padding: const EdgeInsets.all(14),
                 child: Text(
-                  'Off trail: ${_pos!.offTrailM.toStringAsFixed(0)} m '
-                  'away. Follow the arrow back to the line.',
+                  text,
                   style: TextStyle(
                     color: cs.onError,
                     fontWeight: FontWeight.w600,
@@ -276,7 +308,7 @@ class _FollowScreenState extends State<FollowScreen> {
           ),
         Positioned(
           right: 12,
-          top: topInset + (_offTrail ? 72 : 0) + (full ? 0 : 56),
+          top: topInset + (_banner != null ? 72 : 0) + (full ? 0 : 56),
           child: MapCompass(
             map: _map,
             heading: widget.services.heading,
@@ -291,7 +323,8 @@ class _FollowScreenState extends State<FollowScreen> {
             tooltip: 'Back to me',
             onPressed: () {
               setState(() => _follow = true);
-              if (_me != null) _map.move(_me!, zoom: 16, animate: true);
+              final me = _f.me;
+              if (me != null) _map.move(me, zoom: 16, animate: true);
             },
             child: Icon(_follow ? Icons.my_location : Icons.location_searching),
           ),
@@ -308,14 +341,24 @@ class _GuidancePanel extends StatelessWidget {
     required this.pos,
     required this.towardStart,
     required this.arrived,
+    required this.active,
     required this.onFlip,
+    required this.onStop,
+    required this.onRetry,
+    this.problem,
     this.compassDeg,
   });
+
+  /// Why guiding could not start.
+  final String? problem;
+  final Future<void> Function() onRetry;
+  final VoidCallback onStop;
+  final bool active;
 
   /// Where the top of the phone points (compass), if available.
   final double? compassDeg;
 
-  final TrailGuide guide;
+  final TrailGuide? guide;
   final TrackPoint? me;
   final TrailPosition? pos;
   final bool towardStart;
@@ -325,10 +368,21 @@ class _GuidancePanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
-    final me = this.me, pos = this.pos;
+    final me = this.me, pos = this.pos, guide = this.guide;
 
     Widget body;
-    if (me == null || pos == null) {
+    if (problem != null) {
+      body = Padding(
+        padding: const EdgeInsets.all(12),
+        child: Row(
+          children: [
+            Expanded(child: Text(problem!)),
+            const SizedBox(width: 8),
+            FilledButton(onPressed: onRetry, child: const Text('Try again')),
+          ],
+        ),
+      );
+    } else if (me == null || pos == null || guide == null) {
       body = const Padding(
         padding: EdgeInsets.all(16),
         child: Text('Waiting for GPS…', textAlign: TextAlign.center),
@@ -415,21 +469,27 @@ class _GuidancePanel extends StatelessWidget {
           body,
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-            child: SegmentedButton<bool>(
-              segments: const [
-                ButtonSegment(
-                  value: true,
-                  icon: Icon(Icons.flag),
-                  label: Text('To start'),
+            child: Row(
+              children: [
+                Expanded(
+                  child: SegmentedButton<bool>(
+                    showSelectedIcon: false,
+                    segments: const [
+                      ButtonSegment(value: true, label: Text('To start')),
+                      ButtonSegment(value: false, label: Text('To end')),
+                    ],
+                    selected: {towardStart},
+                    onSelectionChanged: (v) => onFlip(v.first),
+                  ),
                 ),
-                ButtonSegment(
-                  value: false,
-                  icon: Icon(Icons.sports_score),
-                  label: Text('To end'),
+                const SizedBox(width: 12),
+                OutlinedButton.icon(
+                  key: const Key('stop_guiding'),
+                  onPressed: onStop,
+                  icon: Icon(active ? Icons.stop : Icons.check),
+                  label: Text(active ? 'Stop' : 'Done'),
                 ),
               ],
-              selected: {towardStart},
-              onSelectionChanged: (v) => onFlip(v.first),
             ),
           ),
         ],

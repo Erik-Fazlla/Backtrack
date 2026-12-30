@@ -54,23 +54,34 @@ class TrailGuide {
 
   double get lengthM => _cum.last;
 
-  TrailPosition locate(TrackPoint p) {
+  /// Your nearest spot on the trail.
+  ///
+  /// [near]: where you were a moment ago. A trail often passes the same place
+  /// twice; staying on the part you were already on keeps "distance left" and
+  /// the arrow from flipping between the two. Another part takes over once it
+  /// is clearly closer.
+  TrailPosition locate(TrackPoint p, {TrailPosition? near}) {
     final q = _toXY(p.lat, p.lon);
+    final best = _nearest(q, 0, lengthM);
+    if (near == null) return best;
+    final local = _nearest(q, near.alongM - _localM, near.alongM + _localM);
+    return local.offTrailM <= best.offTrailM + _switchM ? local : best;
+  }
+
+  static const _localM = 100.0;
+  static const _switchM = 10.0;
+
+  TrailPosition _nearest((double, double) q, double fromM, double toM) {
     var best = double.infinity;
     var bestAlong = 0.0;
     var bestSeg = 0;
     for (var i = 0; i < _xy.length - 1; i++) {
-      final a = _xy[i], b = _xy[i + 1];
-      final dx = b.$1 - a.$1, dy = b.$2 - a.$2;
-      final len2 = dx * dx + dy * dy;
-      var t = len2 == 0 ? 0.0 : ((q.$1 - a.$1) * dx + (q.$2 - a.$2) * dy) / len2;
-      t = t.clamp(0.0, 1.0);
-      final proj = (a.$1 + t * dx, a.$2 + t * dy);
-      final d = _dist(q, proj);
+      if (_cum[i + 1] < fromM || _cum[i] > toM) continue;
+      final (d, along) = _toSegment(q, i);
       if (d < best) {
         best = d;
         bestSeg = i;
-        bestAlong = _cum[i] + t * math.sqrt(len2);
+        bestAlong = along;
       }
     }
     return TrailPosition(
@@ -79,6 +90,32 @@ class TrailGuide {
       progress: lengthM == 0 ? 0 : bestAlong / lengthM,
       segment: bestSeg,
     );
+  }
+
+  /// (distance to segment [i], distance along the trail of the nearest spot).
+  (double, double) _toSegment((double, double) q, int i) {
+    final a = _xy[i], b = _xy[i + 1];
+    final dx = b.$1 - a.$1, dy = b.$2 - a.$2;
+    final len2 = dx * dx + dy * dy;
+    var t = len2 == 0 ? 0.0 : ((q.$1 - a.$1) * dx + (q.$2 - a.$2) * dy) / len2;
+    t = t.clamp(0.0, 1.0);
+    final d = _dist(q, (a.$1 + t * dx, a.$2 + t * dy));
+    return (d, _cum[i] + t * math.sqrt(len2));
+  }
+
+  /// Shortest distance left over every part of the trail that passes about as
+  /// close to you as [pos] does. On an out-and-back trail this is the part
+  /// that is nearer to the goal.
+  double shortestRemainingM(TrackPoint p, TrailPosition pos,
+      {required bool towardStart, double marginM = 15}) {
+    final q = _toXY(p.lat, p.lon);
+    var best = remainingM(pos, towardStart: towardStart);
+    for (var i = 0; i < _xy.length - 1; i++) {
+      final (d, along) = _toSegment(q, i);
+      if (d > pos.offTrailM + marginM) continue;
+      best = math.min(best, towardStart ? along : lengthM - along);
+    }
+    return best;
   }
 
   /// The point [alongM] metres from the trail's start (clamped to the ends).
@@ -129,34 +166,4 @@ double relativeAngle(double targetBearing, double facingDeg) {
   if (d > 180) d -= 360;
   if (d < -180) d += 360;
   return d;
-}
-
-/// Off-trail alarm with debounce and hysteresis: alert after being more than
-/// [alertM] away for [holdSeconds]; clear once back within [clearM].
-class OffTrailMonitor {
-  OffTrailMonitor({this.alertM = 30, this.clearM = 20, this.holdSeconds = 10});
-
-  final double alertM;
-  final double clearM;
-  final int holdSeconds;
-
-  DateTime? _farSince;
-  bool _alert = false;
-  bool get alert => _alert;
-
-  bool update(double offTrailM, DateTime now) {
-    if (offTrailM > alertM) {
-      _farSince ??= now;
-      if (now.difference(_farSince!).inSeconds >= holdSeconds) _alert = true;
-    } else {
-      _farSince = null;
-      if (offTrailM <= clearM) _alert = false;
-    }
-    return _alert;
-  }
-
-  void reset() {
-    _farSince = null;
-    _alert = false;
-  }
 }

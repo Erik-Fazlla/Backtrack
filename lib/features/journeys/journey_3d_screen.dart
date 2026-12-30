@@ -112,6 +112,8 @@ class _Journey3dScreenState extends State<Journey3dScreen> {
     final pts = await displayTrail(widget.services,
         await widget.services.repo.points(widget.journey.id));
     if (!mounted || files == null || pts.length < 2) return;
+    // The page runs under the phone's transparent navigation bar.
+    final bottom = MediaQuery.viewPaddingOf(context).bottom;
     final hex = (widget.color.toARGB32() & 0xFFFFFF)
         .toRadixString(16)
         .padLeft(6, '0');
@@ -124,6 +126,7 @@ class _Journey3dScreenState extends State<Journey3dScreen> {
           'mapMaxZoom': files.mapMaxZoom,
           'terrainMaxZoom': files.terrainMaxZoom,
           'height': _height,
+          'bottom': bottom,
         })})');
   }
 

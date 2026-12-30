@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import 'core/geo.dart';
 import 'services/app_settings.dart';
 import 'services/gps_monitor.dart';
 import 'services/heading_service.dart';
@@ -7,6 +8,7 @@ import 'services/journey_repo.dart';
 import 'services/location_service.dart';
 import 'services/offline_maps.dart';
 import 'services/recorder.dart';
+import 'services/trail_follower.dart';
 
 /// Everything the screens need, created once in main().
 class AppServices {
@@ -18,8 +20,11 @@ class AppServices {
     this.maps,
     this.gps,
     this.heading,
+    TrailFollower? follower,
     this.showTiles = true,
-  });
+  }) : follower =
+           follower ??
+           TrailFollower(positions: () => const Stream<TrackPoint>.empty());
 
   final Recorder recorder;
   final JourneyRepo repo;
@@ -34,6 +39,9 @@ class AppServices {
 
   /// Compass direction for the beam / follow arrow (null in tests).
   final HeadingService? heading;
+
+  /// Take me back / Follow. Keeps going when its screen is closed.
+  final TrailFollower follower;
 
   /// False in widget tests (no network).
   final bool showTiles;

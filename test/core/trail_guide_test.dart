@@ -87,28 +87,32 @@ void main() {
     });
   });
 
-  group('OffTrailMonitor', () {
-    test('alerts only after being far for a while, clears with hysteresis',
-        () {
-      final m = OffTrailMonitor(alertM: 30, clearM: 20, holdSeconds: 10);
-      final t0 = DateTime.utc(2026);
-      DateTime t(int s) => t0.add(Duration(seconds: s));
+  group('a trail that passes the same place twice', () {
+    // 200 m north and 190 m back, 6 m to the side.
+    final outAndBack = TrailGuide([
+      for (var n = 0; n <= 200; n += 10) at(n.toDouble(), 0),
+      for (var n = 200; n >= 10; n -= 10) at(n.toDouble(), 6),
+    ]);
 
-      expect(m.update(35, t(0)), isFalse); // just stepped off
-      expect(m.update(36, t(5)), isFalse);
-      expect(m.update(40, t(10)), isTrue); // 10 s far -> alert
-      expect(m.update(25, t(12)), isTrue); // between 20 and 30: still off
-      expect(m.update(15, t(14)), isFalse); // back on trail
+    test('stays on the part you were on', () {
+      final way = outAndBack.locate(at(100, 6));
+      expect(way.alongM, closeTo(306, 1));
+      // Noise puts you closer to the other part.
+      final next = outAndBack.locate(at(98, 1), near: way);
+      expect(next.alongM, closeTo(308, 1));
+      expect(outAndBack.locate(at(98, 1)).alongM, closeTo(98, 1));
     });
 
-    test('brief GPS jump does not alert', () {
-      final m = OffTrailMonitor(alertM: 30, clearM: 20, holdSeconds: 10);
-      final t0 = DateTime.utc(2026);
-      expect(m.update(45, t0), isFalse);
-      expect(m.update(5, t0.add(const Duration(seconds: 2))), isFalse);
-      expect(m.update(45, t0.add(const Duration(seconds: 4))), isFalse);
-      expect(m.update(45, t0.add(const Duration(seconds: 12))), isFalse);
-      expect(m.update(45, t0.add(const Duration(seconds: 14))), isTrue);
+    test('switches when another part is clearly closer', () {
+      final way = outAndBack.locate(at(12, 6));
+      expect(outAndBack.locate(at(-9, 0), near: way).alongM, closeTo(0, 1));
+    });
+
+    test('shortest distance left looks at both parts', () {
+      final p = at(100, 6);
+      final pos = outAndBack.locate(p);
+      expect(outAndBack.shortestRemainingM(p, pos, towardStart: true),
+          closeTo(85, 5));
     });
   });
 }
