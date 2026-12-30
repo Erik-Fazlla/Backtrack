@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 class _Alerts implements GuideAlerts {
   final heard = <GuideSignal>[];
+  final loud = <GuideSignal>[];
   bool fail = false;
   bool? gpsOff;
   int cleared = 0;
@@ -21,8 +22,10 @@ class _Alerts implements GuideAlerts {
       {double? awayM,
       String? toward,
       required bool towardStart,
-      bool gpsOff = false}) async {
+      bool gpsOff = false,
+      bool loud = false}) async {
     heard.add(signal);
+    if (loud) this.loud.add(signal);
     this.gpsOff = gpsOff;
     if (fail) throw StateError('no vibrator');
   }
@@ -156,6 +159,34 @@ void main() {
     await f.stop();
   });
 
+  test('sound only when the first strong warning did not help', () async {
+    final gps = _PhoneGps();
+    final alerts = _Alerts();
+    final f = TrailFollower(
+        positions: () => gps.positions(background: true), alerts: alerts);
+    await f.start(trail: trail, title: 'x');
+    var s = 0;
+    void walk(double fromE, double toE) {
+      final dir = toE > fromE ? 1.0 : -1.0;
+      for (var e = fromE; (toE - e) * dir >= 0; e += dir) {
+        gps.fix(at(300, e, s++));
+      }
+    }
+
+    walk(0, 40);
+    expect(alerts.heard.last, GuideSignal.offTrail);
+    expect(alerts.loud, isEmpty);
+    walk(41, 90);
+    expect(alerts.loud, [GuideSignal.offTrail]);
+    walk(89, 0);
+    expect(alerts.heard.last, GuideSignal.backOnTrail);
+    alerts.loud.clear();
+    walk(1, 40);
+    expect(alerts.heard.last, GuideSignal.offTrail);
+    expect(alerts.loud, isEmpty, reason: 'a new departure starts with a buzz');
+    await f.stop();
+  });
+
   test('no GPS for a minute: says so once, and when it is back', () {
     fakeAsync((async) {
       final gps = _PhoneGps();
@@ -172,7 +203,10 @@ void main() {
       async.elapse(const Duration(minutes: 3));
       expect(alerts.heard, [GuideSignal.started, GuideSignal.gpsLost]);
       expect(f.gpsLost, isTrue);
-      gps.fix(at(290, 0, 230));
+      expect(alerts.loud, isEmpty);
+      async.elapse(const Duration(minutes: 4));
+      expect(alerts.loud, [GuideSignal.gpsLost]);
+      gps.fix(at(290, 0, 470));
       expect(alerts.heard.last, GuideSignal.gpsBack);
       f.stop();
       async.flushMicrotasks();

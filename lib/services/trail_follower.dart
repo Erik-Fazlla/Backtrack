@@ -42,6 +42,7 @@ class TrailFollower extends ChangeNotifier {
   final DateTime Function() _now;
 
   static const gpsLostAfter = Duration(seconds: 60);
+  static const gpsLostRepeat = Duration(minutes: 5);
 
   /// Straight-line distance from where guiding began before "arrived" ends it.
   /// A saved loop starts where it ends.
@@ -73,6 +74,10 @@ class TrailFollower extends ChangeNotifier {
   TrackPoint? _from;
   double _farthest = 0;
   DateTime? _lastGood;
+  DateTime? _gpsLostTold;
+
+  /// The same warning in a row, without having come back in between.
+  GuideSignal? _ignored;
 
   List<TrackPoint> get trail => _trail;
   TrailGuide? get guide => _guide;
@@ -124,6 +129,7 @@ class TrailFollower extends ChangeNotifier {
     _arrived = false;
     _gpsLost = false;
     _gpsBroken = false;
+    _ignored = null;
     _lastGood = _now();
     _active = true;
     _openLog();
@@ -238,24 +244,41 @@ class TrailFollower extends ChangeNotifier {
       case TrailWarning.backOnTrail:
         _tell(GuideSignal.backOnTrail);
       case null:
+        if (_ignored == GuideSignal.wrongWay && !_alarm.wrongWay) {
+          _ignored = null; // turned round
+        }
     }
     notifyListeners();
   }
 
   void _checkGps() {
-    if (!_active || _gpsLost) return;
+    if (!_active) return;
+    if (_gpsLost) {
+      // One missed buzz must not mean silence for the rest of the walk.
+      if (_now().difference(_gpsLostTold!) >= gpsLostRepeat) {
+        _gpsLostTold = _now();
+        _tell(GuideSignal.gpsLost);
+      }
+      return;
+    }
     if (_now().difference(_lastGood!) >= gpsLostAfter) _loseGps();
   }
 
   void _loseGps() {
     if (!_active || _gpsLost) return;
     _gpsLost = true;
+    _gpsLostTold = _now();
     _tell(GuideSignal.gpsLost);
     notifyListeners();
   }
 
   void _tell(GuideSignal s) {
-    _write({'told': s.name, 't': _now().toUtc().millisecondsSinceEpoch});
+    final loud = s == _ignored;
+    _ignored = switch (s) {
+      GuideSignal.offTrail || GuideSignal.wrongWay || GuideSignal.gpsLost => s,
+      _ => null,
+    };
+    _write({'told': s.name, if (loud) 'loud': true, 't': _now().toUtc().millisecondsSinceEpoch});
     final pos = _pos, me = _me;
     double? away;
     String? toward;
@@ -269,6 +292,7 @@ class TrailFollower extends ChangeNotifier {
           toward: toward,
           towardStart: _towardStart,
           gpsOff: _gpsBroken,
+          loud: loud,
         )));
   }
 

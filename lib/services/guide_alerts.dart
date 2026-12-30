@@ -20,6 +20,9 @@ abstract class GuideAlerts {
     String? toward,
     required bool towardStart,
     bool gpsOff = false,
+
+    /// An earlier warning did not turn you round: make a sound as well.
+    bool loud = false,
   });
   Future<void> clear();
 }
@@ -63,15 +66,17 @@ String compassPoint(double deg) => _compass[((deg % 360) / 45).round() % 8];
 }
 
 /// [wait, buzz, wait, buzz, ...] in ms. Each one feels different in a pocket.
+/// The motor already runs at full power, so stronger means longer.
 List<int> guideBuzz(GuideSignal s) => switch (s) {
-      GuideSignal.drifting => const [0, 500],
+      GuideSignal.drifting => const [0, 900],
       // Start plays the real warning once, so you know what to expect.
       GuideSignal.started ||
       GuideSignal.offTrail =>
-        const [0, 700, 200, 700, 200, 700],
-      GuideSignal.wrongWay =>
-        const [0, 200, 150, 200, 150, 200, 150, 200, 150, 200, 150, 200],
-      GuideSignal.gpsLost => const [0, 1500],
+        const [0, 1000, 150, 1000, 150, 1000, 150, 1000, 150, 1000],
+      GuideSignal.wrongWay => [
+          for (var i = 0; i < 12; i++) ...[i == 0 ? 0 : 150, 250],
+        ],
+      GuideSignal.gpsLost => const [0, 3500],
       GuideSignal.backOnTrail ||
       GuideSignal.gpsBack =>
         const [0, 150, 150, 150],
@@ -90,6 +95,7 @@ class PhoneGuideAlerts implements GuideAlerts {
     String? toward,
     required bool towardStart,
     bool gpsOff = false,
+    bool loud = false,
   }) async {
     // The buzz matters most: it must not wait for, or fail with, the message.
     final buzz = Vibration.vibrate(pattern: guideBuzz(signal));
@@ -99,6 +105,7 @@ class PhoneGuideAlerts implements GuideAlerts {
         towardStart: towardStart,
         gpsOff: gpsOff);
     try {
+      if (loud) await _channel.invokeMethod('sound');
       m == null
           ? await clear()
           : await _channel

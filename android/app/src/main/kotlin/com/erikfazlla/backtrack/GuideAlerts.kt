@@ -6,7 +6,11 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 
@@ -21,6 +25,10 @@ class GuideAlerts(private val context: Context, messenger: BinaryMessenger) {
                     show(call.argument<String>("title")!!, call.argument<String>("text")!!)
                     result.success(null)
                 }
+                "sound" -> {
+                    sound()
+                    result.success(null)
+                }
                 "clear" -> {
                     manager.cancel(ID)
                     result.success(null)
@@ -28,6 +36,13 @@ class GuideAlerts(private val context: Context, messenger: BinaryMessenger) {
                 else -> result.notImplemented()
             }
         }
+    }
+
+    /** Alarm beeps for 4 s, at the phone's alarm volume, also when it is on silent. */
+    private fun sound() {
+        val tone = ToneGenerator(AudioManager.STREAM_ALARM, ToneGenerator.MAX_VOLUME)
+        tone.startTone(ToneGenerator.TONE_CDMA_EMERGENCY_RINGBACK, SOUND_MS)
+        Handler(Looper.getMainLooper()).postDelayed({ tone.release() }, SOUND_MS + 300L)
     }
 
     private fun show(title: String, text: String) {
@@ -71,5 +86,6 @@ class GuideAlerts(private val context: Context, messenger: BinaryMessenger) {
     private companion object {
         const val CHANNEL = "off_trail_warnings"
         const val ID = 7301
+        const val SOUND_MS = 4000
     }
 }

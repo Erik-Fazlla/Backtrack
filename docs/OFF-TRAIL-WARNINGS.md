@@ -16,12 +16,15 @@ Buzz and lock-screen text: `lib/services/guide_alerts.dart` and `GuideAlerts.kt`
 
 | Warning | When | Buzz |
 |---|---|---|
-| Leaving the trail | more than 20 m for 5 s | one short, at most once a minute |
-| Off trail | more than 30 m for 2 s, then every 30 s unless you come 8 m closer | three long |
-| Wrong way | 40 m further from the goal while on the trail, again every 100 m | six quick |
-| No GPS | no usable position for 60 s, or Location switched off | one very long |
+| Leaving the trail | more than 20 m for 5 s | one of 0.9 s, at most once a minute |
+| Off trail | more than 30 m for 2 s, then every 30 s unless you come 8 m closer | five long (5.6 s); from the second time also alarm sound |
+| Wrong way | 40 m further from the goal while on the trail, again every 100 m | twelve quick (5 s); sound if it repeats |
+| No GPS | no usable position for 60 s, or Location switched off | one of 3.5 s; again every 5 minutes, with sound |
 | Back on trail | within 15 m, or within 20 m for 15 s, after a warning | two light |
 | Arrived | within 15 m of the goal; guiding and GPS end | short, short, long |
+
+The phone's motor already runs at full power, so stronger means longer. Sound
+uses the alarm volume and also plays when the phone is on silent.
 
 - With a GPS accuracy worse than 10 m, the distances grow by the difference.
 - Starting more than 100 m from a saved trail: no warnings until you reach it.
