@@ -1,5 +1,6 @@
 import 'angles.dart';
 import 'geo.dart';
+import 'trail_guide.dart' show relativeAngle;
 
 /// Where "the way you face" comes from.
 enum FacingFrom {
@@ -37,13 +38,41 @@ const compassRoughDeg = 60.0;
   return null;
 }
 
+/// Iron nearby can turn the compass by 40 degrees and more without the sensor
+/// or the strength of the field giving it away. Walking gives it away: the
+/// phone in your hand points roughly where you go.
+class CompassCheck {
+  static const _maxApartDeg = 50.0;
+  static const _needed = 5;
+  static const _agreeNeeded = 3;
+
+  int _apart = 0;
+  int _agree = 0;
+  bool _suspect = false;
+
+  /// Do not trust the compass until it agrees again.
+  bool get suspect => _suspect;
+
+  /// Once per position. Either unknown: says nothing.
+  void add({double? compassDeg, double? walkingDeg}) {
+    if (compassDeg == null || walkingDeg == null) return;
+    if (relativeAngle(compassDeg, walkingDeg).abs() > _maxApartDeg) {
+      _agree = 0;
+      if (++_apart >= _needed) _suspect = true;
+    } else {
+      _apart = 0;
+      if (++_agree >= _agreeNeeded) _suspect = false;
+    }
+  }
+}
+
 /// The direction you walk in, from the GPS. Known only while you really walk:
 /// at low speed the reading is noise.
 class WalkingDirection {
   static const minSpeedMps = 0.8;
   static const _maxErrorDeg = 30.0;
   static const _needed = 3;
-  static const _keep = Duration(seconds: 4);
+  static const keep = Duration(seconds: 3);
 
   double? _deg;
   int _good = 0;
@@ -51,7 +80,7 @@ class WalkingDirection {
 
   void add(TrackPoint p) {
     final last = _at;
-    if (last != null && p.time.difference(last) > _keep) _reset();
+    if (last != null && p.time.difference(last) > keep) _reset();
     final h = p.headingDeg;
     // The plugin reports exactly 0 when the phone gave no direction.
     if (h == null ||
@@ -66,7 +95,7 @@ class WalkingDirection {
   }
 
   double? at(DateTime now) =>
-      _good >= _needed && now.difference(_at!) <= _keep ? _deg : null;
+      _good >= _needed && now.difference(_at!) <= keep ? _deg : null;
 
   void _reset() {
     _deg = null;

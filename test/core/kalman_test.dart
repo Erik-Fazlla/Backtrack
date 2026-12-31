@@ -86,4 +86,22 @@ void main() {
     expect(error(speed: false), greaterThan(5));
     expect(error(speed: true), lessThan(1));
   });
+
+  test('a wrong direction from the phone cannot drag the position away', () {
+    final k = PositionSmoother();
+    var worst = 0.0;
+    for (var i = 0; i <= 120; i++) {
+      final north = 37.98 + i * 1.4 / 111195;
+      final s = k.update(TrackPoint(
+          lat: north,
+          lon: 23.73,
+          accuracyM: 10,
+          speedMps: 1.4,
+          headingDeg: 90,
+          time: DateTime.utc(2026).add(Duration(seconds: i))));
+      final d = distanceMeters(s.lat, s.lon, north, 23.73);
+      if (d > worst) worst = d;
+    }
+    expect(worst, lessThan(10));
+  });
 }

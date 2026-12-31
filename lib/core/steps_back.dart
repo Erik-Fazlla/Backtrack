@@ -31,10 +31,29 @@ class StepsBack {
   /// From the trail to where you are; empty when not in use.
   List<TrackPoint> get steps => List.unmodifiable(_steps);
 
-  void clear() => _steps.clear();
+  void clear() {
+    _steps.clear();
+    _lastMe = null;
+  }
 
-  /// On the trail, at [spot]: steps are counted from here.
-  void onTrail(TrackPoint spot) {
+  /// Between two positions further apart than this nobody saw you walk.
+  static const _jumpM = 25.0;
+  static const _gapM = 12.0;
+  static const _gap = Duration(seconds: 10);
+  TrackPoint? _lastMe;
+
+  bool _missedSome(TrackPoint me) {
+    final last = _lastMe;
+    _lastMe = me;
+    if (last == null) return false;
+    final d = distanceBetween(last, me);
+    return d > _jumpM || (d > _gapM && me.time.difference(last.time) > _gap);
+  }
+
+  /// On the trail, at [spot]: steps are counted from here. [me]: where the
+  /// GPS puts you.
+  void onTrail(TrackPoint spot, TrackPoint me) {
+    _lastMe = me;
     _steps
       ..clear()
       ..add(spot);
@@ -43,6 +62,7 @@ class StepsBack {
 
   /// Off the trail at [me], [straightM] from it.
   void offTrail(TrackPoint me, double straightM) {
+    if (_missedSome(me)) _steps.clear();
     if (_steps.isEmpty) return;
     var after = distanceBetween(_steps.last, me);
     // The earliest step that is close again, with a real loop after it.

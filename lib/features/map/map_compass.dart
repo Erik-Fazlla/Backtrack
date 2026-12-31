@@ -69,7 +69,7 @@ class _MapCompassState extends State<MapCompass> {
   }
 
   void _onHeading() {
-    final h = widget.heading?.heading;
+    final h = widget.heading?.trustedHeading;
     // Two fingers down: the user is zooming or twisting; let them.
     if (!_turnWithMe || h == null || widget.map.twisting) return;
     widget.map.rotate(h);
@@ -89,7 +89,7 @@ class _MapCompassState extends State<MapCompass> {
       _setTurnWithMe(false);
     } else if (_rotation.abs() > 0.5) {
       widget.map.rotate(0, animate: true);
-    } else if (widget.turnWithMeEnabled && widget.heading?.heading != null) {
+    } else if (widget.turnWithMeEnabled && widget.heading?.trustedHeading != null) {
       _setTurnWithMe(true);
     }
   }

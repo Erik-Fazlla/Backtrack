@@ -20,6 +20,12 @@ class PositionSmoother {
 
   /// The same once speed and direction are known.
   static const _walkingNoiseMps = 1.5;
+  static const _maxCourseErrorDeg = 30.0;
+
+  /// How far the positions keep lying to one side of the estimate (metres
+  /// north, east). Large = the speed or direction is wrong: ignore it.
+  double _biasN = 0;
+  double _biasE = 0;
 
   double? _lat;
   double? _lon;
@@ -39,7 +45,14 @@ class PositionSmoother {
     if (dt > 0) {
       final v = raw.speedMps ?? 0, h = raw.headingDeg ?? 0;
       // Exactly 0 = no direction from the phone.
-      final walking = v >= 0.5 && v <= 15 && h != 0 && dt <= 3;
+      final misled = math.sqrt(_biasN * _biasN + _biasE * _biasE) >
+          math.max(5, 0.7 * acc);
+      final walking = v >= 0.5 &&
+          v <= 15 &&
+          h != 0 &&
+          (raw.headingErrorDeg ?? 0) <= _maxCourseErrorDeg &&
+          dt <= 3 &&
+          !misled;
       if (walking) {
         final north = v * dt * math.cos(h * math.pi / 180);
         final east = v * dt * math.sin(h * math.pi / 180);
@@ -50,6 +63,9 @@ class PositionSmoother {
       _varianceM2 += dt * q * q;
       _time = raw.time;
     }
+    final cos = math.cos(_lat! * math.pi / 180);
+    _biasN += 0.2 * ((raw.lat - _lat!) * 111195 - _biasN);
+    _biasE += 0.2 * ((raw.lon - _lon!) * 111195 * cos - _biasE);
     final k = _varianceM2 / (_varianceM2 + acc * acc);
     _lat = _lat! + k * (raw.lat - _lat!);
     _lon = _lon! + k * (raw.lon - _lon!);
@@ -71,5 +87,6 @@ class PositionSmoother {
     _lon = null;
     _time = null;
     _varianceM2 = 0;
+    _biasN = _biasE = 0;
   }
 }

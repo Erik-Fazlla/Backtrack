@@ -14,7 +14,7 @@ void main() {
 
   test('round a corner: leads back round it, not across the block', () {
     // Trail runs north along e = 0. East 60 m, then north 60 m.
-    final s = StepsBack()..onTrail(at(0, 0));
+    final s = StepsBack()..onTrail(at(0, 0), at(0, 0));
     for (var e = 16.0; e <= 60; e += 2) {
       s.offTrail(at(0, e), e);
     }
@@ -37,7 +37,7 @@ void main() {
   });
 
   test('a long detour is given up for the straight line, until back', () {
-    final s = StepsBack()..onTrail(at(0, 0));
+    final s = StepsBack()..onTrail(at(0, 0), at(0, 0));
     for (var e = 4.0; e <= 40; e += 4) {
       s.offTrail(at(0, e), e);
     }
@@ -47,13 +47,13 @@ void main() {
     expect(s.aim(at(200, 40)), isNull);
     s.offTrail(at(204, 40), 40);
     expect(s.aim(at(204, 40)), isNull);
-    s.onTrail(at(200, 0));
+    s.onTrail(at(200, 0), at(200, 0));
     s.offTrail(at(200, 20), 20);
     expect(s.aim(at(200, 20)), isNotNull);
   });
 
   test('coming back by another road: no longer sent back the old way', () {
-    final s = StepsBack()..onTrail(at(0, 0));
+    final s = StepsBack()..onTrail(at(0, 0), at(0, 0));
     for (var e = 4.0; e <= 60; e += 2) {
       s.offTrail(at(0, e), e);
     }
@@ -66,6 +66,12 @@ void main() {
     expect(s.aim(at(50, 54)), isNotNull); // not sure yet
     s.offTrail(at(50, 52), 52);
     expect(s.aim(at(50, 52)), isNull);
+  });
+
+  test('a GPS gap is not ground you walked', () {
+    final s = StepsBack()..onTrail(at(0, 0), at(0, 0));
+    s.offTrail(at(0, 80), 80);
+    expect(s.aim(at(0, 80)), isNull);
   });
 
   test('never been on the trail: no steps', () {
@@ -82,6 +88,6 @@ void main() {
 
     expect(aim(0.5), closeTo(180, 3));
     expect(aim(46), closeTo(270, 1)); // was 237: 33 degrees past it
-    expect(aim(10), inInclusiveRange(200, 250));
+    expect(aim(17), inInclusiveRange(205, 230)); // a path beside the trail
   });
 }

@@ -40,6 +40,8 @@ class PhoneDirection(private val context: Context, messenger: BinaryMessenger) :
     private var status = SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM
     private var strength = Float.NaN
     private var dip = Float.NaN
+    private var fieldEast = Float.NaN
+    private var fieldNorth = Float.NaN
     private var hasRotation = false
 
     private var field: GeomagneticField? = null
@@ -92,6 +94,8 @@ class PhoneDirection(private val context: Context, messenger: BinaryMessenger) :
         hasRotation = false
         strength = Float.NaN
         dip = Float.NaN
+        fieldEast = Float.NaN
+        fieldNorth = Float.NaN
     }
 
     override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) {
@@ -115,6 +119,8 @@ class PhoneDirection(private val context: Context, messenger: BinaryMessenger) :
         val up = r[6] * m[0] + r[7] * m[1] + r[8] * m[2]
         val flat = hypot(east, north)
         strength = blend(strength, hypot(flat, up))
+        fieldEast = blend(fieldEast, east)
+        fieldNorth = blend(fieldNorth, north)
         dip = blend(dip, Math.toDegrees(atan2(-up, flat).toDouble()).toFloat())
     }
 
@@ -134,7 +140,10 @@ class PhoneDirection(private val context: Context, messenger: BinaryMessenger) :
         val magnetic = Math.toDegrees(atan2(east, north).toDouble())
         val heading = (magnetic + (here?.declination ?: 0f) + 360) % 360
 
-        val bent = here != null && !strength.isNaN() && (
+        // Where the field itself points, seen from the sensor's own north:
+        // apart while the sensor is still catching up after a disturbance.
+        val apart = if (fieldEast.isNaN()) 0.0 else Math.toDegrees(atan2(fieldEast, fieldNorth).toDouble())
+        val bent = abs(apart) > MAX_APART || here != null && !strength.isNaN() && (
             abs(strength - here.fieldStrength / 1000) > MAX_STRENGTH_OFF * here.fieldStrength / 1000 ||
                 abs(dip - here.inclination) > MAX_DIP_OFF
             )
@@ -154,6 +163,9 @@ class PhoneDirection(private val context: Context, messenger: BinaryMessenger) :
                 "err" to error,
                 "status" to status,
                 "bent" to bent,
+                "apart" to apart,
+                "uTHere" to here?.fieldStrength?.div(1000)?.toDouble(),
+                "dipHere" to here?.inclination?.toDouble(),
                 "uT" to strength.orNull(),
                 "dip" to dip.orNull(),
                 "sensorErr" to sensorErrorRad.toDouble(),
@@ -194,8 +206,9 @@ class PhoneDirection(private val context: Context, messenger: BinaryMessenger) :
     private companion object {
         const val PERIOD_US = 40_000
 
-        /** Phones are off by some 10 % anyway; a car or magnet by far more. */
-        const val MAX_STRENGTH_OFF = 0.35f
-        const val MAX_DIP_OFF = 20f
+        /** Phones are off by some 10 % anyway. */
+        const val MAX_STRENGTH_OFF = 0.25f
+        const val MAX_DIP_OFF = 12f
+        const val MAX_APART = 25.0
     }
 }

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:backtrack/core/geo.dart';
+import 'package:backtrack/core/trail_guide.dart';
 import 'package:backtrack/services/gps_monitor.dart';
 import 'package:backtrack/services/guide_alerts.dart';
 import 'package:backtrack/services/recorder.dart';
@@ -547,5 +548,51 @@ void main() {
       GuideSignal.arrived,
     ].map((s) => guideBuzz(s).join(',')).toSet();
     expect(p.length, 6);
+  });
+
+  test('walking the right way beside the trail: never told to go back',
+      () async {
+    final gps = _PhoneGps();
+    final f = TrailFollower(positions: () => gps.positions(background: true));
+    await f.start(trail: trail, title: 'x'); // towards the start: south
+    for (var s = 0; s <= 200; s++) {
+      gps.fix(at(300 - s * 1.3, s < 20 ? s * 0.9 : 18, s));
+      if (s < 1) continue;
+      expect(f.goingBackSteps, isFalse);
+      expect(bearingDeg(f.me!, f.aim!), inInclusiveRange(175, 262));
+    }
+    await f.stop();
+  });
+
+  test('off trail: back along the own steps; the message says where it lies',
+      () async {
+    final gps = _PhoneGps();
+    final f = TrailFollower(positions: () => gps.positions(background: true));
+    await f.start(trail: trail, title: 'x');
+    var s = 0;
+    for (var e = 0.0; e <= 50; e += 1.4) {
+      gps.fix(at(150, e, s++));
+    }
+    for (var n = 150.0; n <= 200; n += 1.4) {
+      gps.fix(at(n, 50, s++));
+    }
+    expect(f.goingBackSteps, isTrue);
+    expect(bearingDeg(f.me!, f.aim!), closeTo(180, 15));
+    await f.stop();
+  });
+
+  test('a broken compass value does not stop the warnings', () async {
+    final gps = _PhoneGps();
+    final alerts = _Alerts();
+    final f = TrailFollower(
+        positions: () => gps.positions(background: true),
+        alerts: alerts,
+        phoneDirection: () => {'deg': double.nan, 'err': double.infinity});
+    await f.start(trail: trail, title: 'x');
+    for (var s = 0; s <= 40; s++) {
+      gps.fix(at(300, s * 1.2, s));
+    }
+    expect(alerts.heard, contains(GuideSignal.offTrail));
+    await f.stop();
   });
 }

@@ -74,6 +74,8 @@ class TrailFollower extends ChangeNotifier {
   PointFilter _filter = PointFilter();
   PositionSmoother _smoother = PositionSmoother();
   WalkingDirection _walking = WalkingDirection();
+  CompassCheck _compassCheck = CompassCheck();
+  bool _hadWalking = false;
   final _steps = StepsBack();
   StreamSubscription<TrackPoint>? _sub;
   Timer? _watch;
@@ -120,12 +122,25 @@ class TrailFollower extends ChangeNotifier {
   }
 
   /// Off the trail and led back the way you came.
-  bool get goingBackSteps => _steps.steps.length > 1;
+  ///
+  /// Only while the alarm says off trail: with a GPS offset, or on a path
+  /// beside the trail, your own steps lead backwards while you walk the right
+  /// way.
+  bool get goingBackSteps => _alarm.offTrail && _steps.steps.length > 1;
   List<TrackPoint> get stepsBack =>
       goingBackSteps ? [..._steps.steps, _me!] : const [];
 
   /// The direction you walk in, from the GPS; null when not walking.
-  double? get walkingDeg => _walking.at(_me?.time ?? _now());
+  double? get walkingDeg {
+    final me = _me, last = _lastGood;
+    if (me == null || last == null) return null;
+    // No new positions: you may have turned round since.
+    if (_now().difference(last) > WalkingDirection.keep) return null;
+    return _walking.at(me.time);
+  }
+
+  /// The compass keeps disagreeing with the way you walk.
+  bool get compassSuspect => _compassCheck.suspect;
 
   double? get remainingM {
     final p = _pos;
@@ -164,6 +179,7 @@ class TrailFollower extends ChangeNotifier {
     _filter = PointFilter();
     _smoother = PositionSmoother();
     _walking = WalkingDirection();
+    _compassCheck = CompassCheck();
     _steps.clear();
     _me = null;
     _pos = null;
@@ -261,26 +277,32 @@ class TrailFollower extends ChangeNotifier {
     _pos = pos;
     _walking.add(raw);
     pos.offTrailM <= TrailAlarm.clearM
-        ? _steps.onTrail(guide.pointAtAlong(pos.alongM))
+        ? _steps.onTrail(guide.pointAtAlong(pos.alongM), me)
         : _steps.offTrail(me, pos.offTrailM);
     _from ??= me;
     _farthest = math.max(_farthest, distanceBetween(_from!, me));
     final remaining = guide.remainingM(pos, towardStart: _towardStart);
-    _write({...raw.toJson(), 'off': _round(pos.offTrailM), 'left': _round(remaining),
-      ..._logDirection(me),
-    });
+    _checkCompass(me);
+    void log() => _write({
+          ...raw.toJson(),
+          'off': _round(pos.offTrailM),
+          'left': _round(remaining),
+          ..._logDirection(me),
+        });
 
     final goal = _towardStart ? _trail.first : _trail.last;
     if (distanceBetween(me, goal) < 15 &&
         remaining < 25 &&
         _farthest >= _travelledM) {
       _arrived = true;
+      log();
       _tell(GuideSignal.arrived);
       _session++;
       unawaited(_end());
       return;
     }
 
+    final wasOff = _alarm.offTrail;
     final warning = _alarm.update(
       offTrailM: pos.offTrailM,
       nearestM: guide.locate(me).offTrailM,
@@ -290,6 +312,9 @@ class TrailFollower extends ChangeNotifier {
           guide.shortestRemainingM(me, pos, towardStart: _towardStart),
       time: me.time,
     );
+    // Back, though perhaps beside the line: steps count from here.
+    if (wasOff && !_alarm.offTrail) _steps.onTrail(me, me);
+    log();
     switch (warning) {
       case TrailWarning.drifting:
         _tell(GuideSignal.drifting);
@@ -306,8 +331,21 @@ class TrailFollower extends ChangeNotifier {
     notifyListeners();
   }
 
+  void _checkCompass(TrackPoint me) {
+    final deg = phoneDirection?.call()?['deg'];
+    _compassCheck.add(
+      compassDeg: deg is num ? deg.toDouble() : null,
+      walkingDeg:
+          (me.speedMps ?? 0) >= WalkingDirection.minSpeedMps ? walkingDeg : null,
+    );
+  }
+
   void _checkGps() {
     if (!_active) return;
+    // The arrow must not go on using an old walking direction.
+    final has = walkingDeg != null;
+    if (_hadWalking && !has) notifyListeners();
+    _hadWalking = has;
     if (_gpsLost) {
       // One missed buzz must not mean silence for the rest of the walk.
       if (_now().difference(_gpsLostTold!) >= gpsLostRepeat) {
@@ -454,7 +492,7 @@ class TrailFollower extends ChangeNotifier {
     String? toward;
     if (pos != null && me != null) {
       away = pos.offTrailM;
-      toward = compassPoint(bearingDeg(me, aim!));
+      toward = compassPoint(bearingDeg(me, _guide!.pointAtAlong(pos.alongM)));
     }
     unawaited(_safely(() => alerts?.tell(
           s,
@@ -476,18 +514,30 @@ class TrailFollower extends ChangeNotifier {
     }
   }
 
+  /// For the log only: whatever goes wrong here must not stop a warning.
   Map<String, Object?> _logDirection(TrackPoint me) {
+    try {
+      return _direction(me);
+    } catch (e) {
+      return {'dirError': '$e'};
+    }
+  }
+
+  Map<String, Object?> _direction(TrackPoint me) {
     final to = aim;
     return {
       if (to != null) 'aim': _round(bearingDeg(me, to)),
       if (goingBackSteps) 'steps': _round(_steps.lengthM),
       'walk': ?walkingDeg?.roundToDouble(),
+      if (compassSuspect) 'suspect': true,
       if (phoneDirection?.call() case final d?)
         'dir': {
           for (final e in d.entries)
-            '${e.key}': e.value is double
-                ? ((e.value! as double) * 100).round() / 100
-                : e.value,
+            '${e.key}': switch (e.value) {
+              final double v when !v.isFinite => null,
+              final double v => (v * 100).round() / 100,
+              final v => v,
+            },
         },
     };
   }

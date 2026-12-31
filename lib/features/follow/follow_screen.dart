@@ -211,10 +211,14 @@ class _FollowScreenState extends State<FollowScreen> {
     towardStart: _mine ? _f.towardStart : widget.towardStart,
     arrived: _mine && _f.arrived,
     active: _f.active,
-    aim: _mine ? _f.aim : null,
+    gpsLost: _mine && _f.gpsLost,
+    aim: _mine && !_f.gpsLost ? _f.aim : null,
     facing: facing(
       compassDeg: widget.services.heading?.heading,
-      compassErrorDeg: widget.services.heading?.accuracyDeg,
+      compassErrorDeg: _f.compassSuspect
+          ? math.max(compassRoughDeg,
+              widget.services.heading?.accuracyDeg ?? compassRoughDeg)
+          : widget.services.heading?.accuracyDeg,
       walkingDeg: _f.walkingDeg,
     ),
     onFlip: (v) =>
@@ -408,6 +412,7 @@ class _GuidancePanel extends StatelessWidget {
     this.problem,
     required this.aim,
     required this.facing,
+    required this.gpsLost,
   });
 
   /// Leading home the recording that is running / that has just ended.
@@ -423,6 +428,7 @@ class _GuidancePanel extends StatelessWidget {
   /// Where the top of the phone points (compass), if available.
   final TrackPoint? aim;
   final ({double deg, FacingFrom from})? facing;
+  final bool gpsLost;
 
   final TrailGuide? guide;
   final TrackPoint? me;
@@ -510,7 +516,7 @@ class _GuidancePanel extends StatelessWidget {
                   ),
                   Text(
                     '${formatDistance(straight)} straight line · '
-                    '${switch (to?.from) {
+                    '${gpsLost ? 'no GPS: no arrow until it is back' : switch (to?.from) {
                       FacingFrom.compass => 'arrow = turn this way',
                       FacingFrom.walking =>
                         'compass disturbed, arrow = from the way you walk',

@@ -534,7 +534,7 @@ class _TrailViewState extends State<TrailView> {
     final sure = w.showAccuracy ? me : null;
     await put(_accuracy, sure, () => accuracyGeoJson(sure));
 
-    final heading = w.heading?.heading;
+    final heading = w.heading?.trustedHeading;
     if (heading != null) await _drawBeam(map, ratio);
     await put(
         _me,

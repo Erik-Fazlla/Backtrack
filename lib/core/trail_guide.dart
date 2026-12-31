@@ -159,11 +159,16 @@ class TrailGuide {
   /// while 46 m off sent the arrow 35 degrees past it (2026-12-31).
   TrackPoint aimPoint(TrailPosition pos,
           {required bool towardStart, double aheadM = 30}) =>
-      switch (aheadM * (1 - pos.offTrailM / _straightBackM).clamp(0.0, 1.0)) {
+      switch (aheadM *
+          ((_straightBackM - pos.offTrailM) / (_straightBackM - _besideM))
+              .clamp(0.0, 1.0)) {
         final m =>
           pointAtAlong(towardStart ? pos.alongM - m : pos.alongM + m),
       };
-  static const _straightBackM = 20.0;
+
+  /// Up to here it may just be a GPS offset or a path beside the trail.
+  static const _besideM = 15.0;
+  static const _straightBackM = 30.0;
 
   /// Distance still to walk along the trail to the start or the end.
   double remainingM(TrailPosition pos, {required bool towardStart}) =>

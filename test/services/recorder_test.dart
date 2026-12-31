@@ -228,4 +228,37 @@ void main() {
     await rec.stop();
     await gps.close();
   });
+
+  test('the start stays put after a restart and when you creep away', () async {
+    final dir = Directory.systemTemp.createTempSync('bt_start2');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    TrackPoint at(int s, double north) => TrackPoint(
+        lat: 38 + north / 111195,
+        lon: 23,
+        accuracyM: 3,
+        speedMps: 0,
+        time: DateTime.utc(2026).add(Duration(seconds: s)));
+    double north(TrackPoint p) => (p.lat - 38) * 111195;
+    final gps = StreamController<TrackPoint>.broadcast(sync: true);
+    final a = Recorder(store: TrackStore(dir), positions: () => gps.stream);
+    await a.start(gpsReady: true);
+    for (var s = 0; s <= 60; s++) {
+      gps.add(at(s, s * 0.4)); // slow steps, "speed 0"
+    }
+    expect(north(a.points.first), closeTo(0, 0.1));
+    await a.idle();
+    await a.pauseGps();
+
+    final b = Recorder(store: TrackStore(dir), positions: () => gps.stream);
+    expect(await b.restore(), isTrue);
+    for (var s = 400; s <= 420; s++) {
+      gps.add(at(s, 500));
+    }
+    await b.idle();
+    expect(north(b.points.first), closeTo(0, 0.1));
+    expect(north((await TrackStore(dir).loadLatest())!.points.first),
+        closeTo(0, 0.1));
+    await b.stop();
+    await gps.close();
+  });
 }

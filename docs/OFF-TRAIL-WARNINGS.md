@@ -65,19 +65,26 @@ Code: `lib/core/steps_back.dart`, `trail_guide.dart` (`aimPoint`),
   or a detour of over 150 m and three times the straight line, and it points
   straight at the line instead. The banner says which of the two it is.
 - Until 0.5.2 it always aimed 30 m further along the trail. On the walk of
-  2026-12-31 that was a median of about 45 degrees away from the roads walked;
+  2026-12-31 that was a median of 52 degrees away from the roads walked, now 13;
   `test/real_arrow_test.dart` measures both.
 - **Facing** is true north: the sensor's magnetic north plus the difference at
-  this place. The magnetic field is compared with the one expected here (35 %
-  strength, 20 degrees dip); if it is bent, the compass is not trusted. Then the
+  this place. The magnetic field is compared with the one expected here (25 %
+  strength, 12 degrees dip); if it is bent, the compass is not trusted. Then the
   direction you walk in is used, and when standing still there is no arrow but a
   hint. No confident arrow the wrong way.
+- Iron can still turn it unnoticed. If the compass disagrees with the way you
+  walk by over 50 degrees for 5 positions, it counts as rough until it agrees.
+- Old readings are dropped: walking direction after 3 s, compass after 2 s, and
+  no arrow at all without GPS.
+- Your own steps are used only while the alarm says off trail, and not across a
+  GPS gap: that ground was never seen.
 - Logged with every position: aim, compass, its error, Google's own estimate.
 
 ## The position
 
-- The start keeps following the GPS until you walk off: phones claim 3 m while
-  they still creep 5 to 7 m. "GPS ready" also needs the creeping to stop.
+- The start keeps following the GPS until you walk off, for at most 90 s and
+  10 m, never after a gap or restart: phones claim 3 m while they still creep
+  5 to 7 m. "GPS ready" also needs the creeping to stop.
 - While walking, the GPS chip's own speed and direction carry the position
   forward between readings.
 - The blue circle is the phone's own error estimate; one reading in three lies

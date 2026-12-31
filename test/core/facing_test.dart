@@ -40,4 +40,19 @@ void main() {
     expect(w.at(at(9)), closeTo(102, 1));
     expect(w.at(at(15)), isNull); // stood still since
   });
+
+  test('compass that keeps disagreeing with the way you walk is suspect', () {
+    final c = CompassCheck();
+    for (var i = 0; i < 4; i++) {
+      c.add(compassDeg: 90, walkingDeg: 350);
+    }
+    expect(c.suspect, isFalse); // looked aside for a moment
+    c.add(compassDeg: 90, walkingDeg: null);
+    c.add(compassDeg: 90, walkingDeg: 350);
+    expect(c.suspect, isTrue);
+    for (var i = 0; i < 3; i++) {
+      c.add(compassDeg: 5, walkingDeg: 350);
+    }
+    expect(c.suspect, isFalse);
+  });
 }

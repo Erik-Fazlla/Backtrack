@@ -139,6 +139,7 @@ class Recorder extends ChangeNotifier {
     _warmup.reset();
     _looseWarmup.reset();
     _firstWarmupFix = null;
+    _firstStart = null;
     if (gpsReady) _warmup.markReady();
     _startedAt = _now();
     await store.startSession(_startedAt!,
@@ -250,19 +251,12 @@ class Recorder extends ChangeNotifier {
       // last 10 s overrides it; standing-still drift rarely gets that far.
       _moving = isMoving(p) || _displacedSteadily();
       final last = _points.isEmpty ? null : _points.last;
+      if (_moving) _firstStart = null;
       // 2. standing still: GPS drifts but Doppler speed is ~0 -> freeze
       if (last != null && !_moving) {
         // The first readings still slide into place: until you walk off, the
         // start follows them. This is the spot you want to come back to.
-        if (_points.length == 1) {
-          final s = _smoother.update(p);
-          _latest = s;
-          _lastGood = s;
-          if (distanceBetween(last, s) >= _startStepM) {
-            _points[0] = s;
-            _writes = _writes.then((_) => store.appendStart(s));
-          }
-        }
+        _refineStart(p);
         notifyListeners();
         return;
       }
@@ -274,6 +268,10 @@ class Recorder extends ChangeNotifier {
       if (last == null || distanceBetween(last, s) >= minSpacingM) {
         if (last != null) _distanceM += distanceBetween(last, s);
         _points.add(s);
+        if (last == null) {
+          _firstStart = s;
+          _startSeen = p.time;
+        }
         _state = RecState.recording;
         _writes = _writes.then((_) => store.append(s));
       }
@@ -282,6 +280,37 @@ class Recorder extends ChangeNotifier {
   }
 
   static const _startStepM = 0.5;
+  static const _startMaxM = 10.0;
+  static const _startFor = Duration(seconds: 90);
+  static const _startGap = Duration(seconds: 5);
+
+  /// The start as first recorded, while it may still be corrected. Null once
+  /// you walked, and after a restart: then you may be somewhere else.
+  TrackPoint? _firstStart;
+  DateTime? _startSeen;
+
+  void _refineStart(TrackPoint raw) {
+    final first = _firstStart, seen = _startSeen;
+    if (first == null || seen == null || _points.length != 1) return;
+    _startSeen = raw.time;
+    if (raw.time.difference(seen) > _startGap ||
+        raw.time.difference(first.time) > _startFor) {
+      _firstStart = null;
+      return;
+    }
+    var s = _smoother.update(raw);
+    _latest = s;
+    _lastGood = s;
+    if (distanceBetween(first, s) > _startMaxM) {
+      // Too far for settling: you are walking and the phone says you are not.
+      _firstStart = null;
+      s = first;
+    } else if (distanceBetween(_points[0], s) < _startStepM) {
+      return;
+    }
+    _points[0] = s;
+    _writes = _writes.then((_) => store.appendStart(s));
+  }
 
   /// Latest smoothed position that passed the filters, saved or not.
   TrackPoint? _lastGood;
