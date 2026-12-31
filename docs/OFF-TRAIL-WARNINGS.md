@@ -67,13 +67,18 @@ Code: `lib/core/steps_back.dart`, `trail_guide.dart` (`aimPoint`),
 - Until 0.5.2 it always aimed 30 m further along the trail. On the walk of
   2026-12-31 that was a median of 52 degrees away from the roads walked, now 13;
   `test/real_arrow_test.dart` measures both.
-- **Facing** is true north: the sensor's magnetic north plus the difference at
-  this place. The magnetic field is compared with the one expected here (25 %
-  strength, 12 degrees dip); if it is bent, the compass is not trusted. Then the
-  direction you walk in is used, and when standing still there is no arrow but a
-  hint. No confident arrow the wrong way.
-- Iron can still turn it unnoticed. If the compass disagrees with the way you
-  walk by over 50 degrees for 5 positions, it counts as rough until it agrees.
+- **Facing** is true north, from Google's orientation when the phone has it.
+  On the evening walk of 2026-12-31 it was closer to the way walked than our
+  own reading (median 5 against 7 degrees, near iron 14 against 24).
+- The magnetic field is compared with the one expected here. Up to 25 %
+  strength and 12 degrees dip off is good, up to 40 % and 18 degrees usable,
+  beyond that disturbed. The first limits (25 % and 12) hid the arrow for more
+  than half of that walk; `test/real_compass_test.dart`.
+- **While disturbed the gyroscope carries north on** (`heading_keeper.dart`): no
+  magnet can bend it. It learns north from the good compass or from the way you
+  walk, and counts as 10 degrees less sure per minute.
+- A compass that disagrees with the way you walk by over 50 degrees for 5
+  positions is not used until it agrees.
 - Old readings are dropped: walking direction after 3 s, compass after 2 s, and
   no arrow at all without GPS.
 - Your own steps are used only while the alarm says off trail, and not across a
@@ -87,8 +92,11 @@ Code: `lib/core/steps_back.dart`, `trail_guide.dart` (`aimPoint`),
   5 to 7 m. "GPS ready" also needs the creeping to stop.
 - While walking, the GPS chip's own speed and direction carry the position
   forward between readings.
-- The blue circle is the phone's own error estimate; one reading in three lies
-  outside it.
+- **The phone's accuracy number is not to be trusted.** On that walk the GPS lay
+  9 to 11 m beside the trail for over a minute while claiming 3 m, then jumped
+  back while standing still. No app can see that at the time, so the blue
+  circle is never drawn smaller than 10 m.
+- The dot is not pulled onto the trail: that would hide that you left it.
 
 ## Checked on real walks
 

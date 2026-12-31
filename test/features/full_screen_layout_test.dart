@@ -6,7 +6,9 @@ import 'package:backtrack/core/geo.dart';
 import 'package:backtrack/features/follow/follow_screen.dart';
 import 'package:backtrack/features/record/record_screen.dart';
 import 'package:backtrack/services/app_settings.dart';
+import 'package:backtrack/features/map/trail_view.dart';
 import 'package:backtrack/services/gps_monitor.dart';
+import 'package:backtrack/services/heading_service.dart';
 import 'package:backtrack/services/journey_repo.dart';
 import 'package:backtrack/services/recorder.dart';
 import 'package:backtrack/main.dart';
@@ -46,7 +48,7 @@ void main() {
   }
 
   Future<(AppServices, Recorder)> services(WidgetTester t,
-      {TrailFollower? follower, Stream<TrackPoint> Function()? gpsFixes}) async {
+      {TrailFollower? follower, HeadingService? heading, Stream<TrackPoint> Function()? gpsFixes}) async {
     t.view
       ..physicalSize = const Size(360, 800)
       ..devicePixelRatio = 1
@@ -73,6 +75,7 @@ void main() {
           settings: settings,
           gps: gps,
           follower: follower,
+          heading: heading,
           showTiles: false),
       rec
     );
@@ -265,5 +268,45 @@ void main() {
     expect(s.follower.active, isFalse);
     expect(find.byKey(const Key('follow_bar')), findsNothing);
     await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('turning the phone turns the arrow, without redrawing the map',
+      (t) async {
+    final fixes = StreamController<TrackPoint>.broadcast(sync: true);
+    final compass = StreamController<(double?, double?)>.broadcast(sync: true);
+    final heading = HeadingService(source: () => compass.stream)..start();
+    final (svc, _) = await services(t,
+        heading: heading,
+        follower: TrailFollower(positions: () => fixes.stream));
+    await t.pumpWidget(MaterialApp(
+        home: FollowScreen(
+            services: svc,
+            trail: [for (var i = 0; i < 20; i++) at(i)],
+            title: 'Back to start')));
+    await t.pump();
+    fixes.add(at(10));
+    compass.add((0, 15));
+    // Let the panel find its height first.
+    for (var i = 0; i < 4; i++) {
+      await t.pump(const Duration(milliseconds: 300));
+    }
+    final map = t.widget(find.byType(TrailView));
+    final arrow = t.widget(find.ancestor(
+        of: find.byKey(const Key('guide_arrow')),
+        matching: find.byType(Transform)).first);
+    await t.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)));
+    compass.add((120, 15));
+    await t.pump();
+    expect(t.widget(find.byType(TrailView)), same(map));
+    expect(
+        t.widget(find.ancestor(
+            of: find.byKey(const Key('guide_arrow')),
+            matching: find.byType(Transform)).first),
+        isNot(same(arrow)));
+    await t.pumpWidget(const SizedBox());
+    unawaited(svc.follower.stop());
+    await t.pump();
+    heading.dispose();
   });
 }

@@ -26,7 +26,7 @@ void main() {
 
   List<TrackPoint> load(String path) => [
         for (final l in File(path).readAsLinesSync())
-          if (l.contains('"lat"') && !l.contains('"pre"'))
+          if (l.contains('"lat"') && !l.contains('"pre"') && !l.contains('"start"'))
             TrackPoint.fromJson(jsonDecode(l) as Map<String, Object?>)
       ];
   final t0 = DateTime.utc(2026, 12, 30);

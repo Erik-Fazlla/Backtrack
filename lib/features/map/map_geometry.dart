@@ -115,13 +115,17 @@ Map<String, dynamic> lineFeature(List<TrackPoint> points) => {
       },
     };
 
+/// Phones claim 3 m while the position is 9 to 11 m off for a minute on end
+/// (walk of 2026-12-31, between houses). The circle must not promise that.
+const minAccuracyShownM = 10.0;
+
 /// Circle of [p]'s GPS accuracy, in real metres.
 Map<String, dynamic> accuracyGeoJson(TrackPoint? p) {
   if (p == null || !p.accuracyM.isFinite || p.accuracyM <= 0) {
     return featureCollection(const []);
   }
   const metresPerDegree = 111320.0;
-  final dLat = p.accuracyM / metresPerDegree;
+  final dLat = math.max(minAccuracyShownM, p.accuracyM) / metresPerDegree;
   final dLon = dLat / math.cos(p.lat * math.pi / 180);
   return featureCollection([
     {

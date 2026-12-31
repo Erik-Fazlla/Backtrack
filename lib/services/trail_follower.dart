@@ -28,6 +28,7 @@ class TrailFollower extends ChangeNotifier {
     this.logDir,
     this.inFront,
     this.phoneDirection,
+    this.onWalking,
     DateTime Function()? now,
   }) : _now = now ?? DateTime.now {
     alerts?.onNoticed = noticed;
@@ -45,6 +46,9 @@ class TrailFollower extends ChangeNotifier {
 
   /// Is the app open on the screen? Then one alarm is enough: you see it.
   final bool Function()? inFront;
+
+  /// The direction you walk in, once per position while you do.
+  final void Function(double deg)? onWalking;
 
   /// What the compass says, for the log.
   final Map<Object?, Object?>? Function()? phoneDirection;
@@ -74,7 +78,6 @@ class TrailFollower extends ChangeNotifier {
   PointFilter _filter = PointFilter();
   PositionSmoother _smoother = PositionSmoother();
   WalkingDirection _walking = WalkingDirection();
-  CompassCheck _compassCheck = CompassCheck();
   bool _hadWalking = false;
   final _steps = StepsBack();
   StreamSubscription<TrackPoint>? _sub;
@@ -139,9 +142,6 @@ class TrailFollower extends ChangeNotifier {
     return _walking.at(me.time);
   }
 
-  /// The compass keeps disagreeing with the way you walk.
-  bool get compassSuspect => _compassCheck.suspect;
-
   double? get remainingM {
     final p = _pos;
     return p == null ? null : _guide?.remainingM(p, towardStart: _towardStart);
@@ -179,7 +179,6 @@ class TrailFollower extends ChangeNotifier {
     _filter = PointFilter();
     _smoother = PositionSmoother();
     _walking = WalkingDirection();
-    _compassCheck = CompassCheck();
     _steps.clear();
     _me = null;
     _pos = null;
@@ -282,7 +281,9 @@ class TrailFollower extends ChangeNotifier {
     _from ??= me;
     _farthest = math.max(_farthest, distanceBetween(_from!, me));
     final remaining = guide.remainingM(pos, towardStart: _towardStart);
-    _checkCompass(me);
+    if ((me.speedMps ?? 0) >= WalkingDirection.minSpeedMps) {
+      if (walkingDeg case final w?) onWalking?.call(w);
+    }
     void log() => _write({
           ...raw.toJson(),
           'off': _round(pos.offTrailM),
@@ -329,15 +330,6 @@ class TrailFollower extends ChangeNotifier {
         _followWrongWay(remaining);
     }
     notifyListeners();
-  }
-
-  void _checkCompass(TrackPoint me) {
-    final deg = phoneDirection?.call()?['deg'];
-    _compassCheck.add(
-      compassDeg: deg is num ? deg.toDouble() : null,
-      walkingDeg:
-          (me.speedMps ?? 0) >= WalkingDirection.minSpeedMps ? walkingDeg : null,
-    );
   }
 
   void _checkGps() {
@@ -529,7 +521,6 @@ class TrailFollower extends ChangeNotifier {
       if (to != null) 'aim': _round(bearingDeg(me, to)),
       if (goingBackSteps) 'steps': _round(_steps.lengthM),
       'walk': ?walkingDeg?.roundToDouble(),
-      if (compassSuspect) 'suspect': true,
       if (phoneDirection?.call() case final d?)
         'dir': {
           for (final e in d.entries)

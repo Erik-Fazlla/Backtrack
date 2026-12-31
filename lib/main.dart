@@ -69,6 +69,7 @@ Future<void> main() async {
     releaseGps: () => gps.stop(),
     alerts: PhoneGuideAlerts(),
     phoneDirection: () => heading.raw,
+    onWalking: heading.walking,
     inFront: () =>
         WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
     logDir: Directory('${base.path}/sessions'),

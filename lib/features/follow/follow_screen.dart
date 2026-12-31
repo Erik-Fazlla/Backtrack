@@ -12,6 +12,7 @@ import '../../services/location_service.dart';
 import '../../services/recorder.dart';
 import '../../services/trail_follower.dart';
 import '../journeys/format.dart';
+import '../map/glide.dart';
 import '../map/map_compass.dart';
 import '../map/map_geometry.dart';
 import '../map/report_height.dart';
@@ -132,7 +133,8 @@ class _FollowScreenState extends State<FollowScreen> {
     final state = WidgetsBinding.instance.lifecycleState;
     if (state != null && state != AppLifecycleState.resumed) return;
     if (_follow) {
-      _map.move(me, zoom: math.max(_map.zoom ?? 15, 15), animate: true);
+      // The gliding dot takes the map along; this only sets the zoom.
+      _map.move(me, zoom: math.max(_map.zoom ?? 15, 15));
     }
   }
 
@@ -144,15 +146,19 @@ class _FollowScreenState extends State<FollowScreen> {
   /// ...and it was, until you arrived.
   bool _wasHome = false;
 
+  Object? _lineOf;
+  (List<TrackPoint>, List<RouteLeg>)? _lineKept;
+
   /// The way home, plus what you have walked of it so far.
   (List<TrackPoint>, List<RouteLeg>) get _line {
     if (!_wasHome || !_rec.goingBack) return (_shown, RouteLeg.single);
-    return (
+    // The same list until it grows, or the map draws it again every time.
+    final key = (_shown, _rec.points.length);
+    if (_lineOf == key) return _lineKept!;
+    _lineOf = key;
+    return _lineKept = (
       [..._shown, ..._rec.points.skip(_rec.legs.last.start)],
-      [
-        const RouteLeg(0, back: false),
-        RouteLeg(_shown.length, back: true),
-      ],
+      [const RouteLeg(0, back: false), RouteLeg(_shown.length, back: true)],
     );
   }
 
@@ -173,12 +179,7 @@ class _FollowScreenState extends State<FollowScreen> {
   Widget build(BuildContext context) {
     final settings = widget.services.settings;
     return ListenableBuilder(
-      listenable: Listenable.merge([
-        _f,
-        _rec,
-        ?settings,
-        ?widget.services.heading,
-      ]),
+      listenable: Listenable.merge([_f, _rec, ?settings]),
       builder: (context, _) => _layout(context),
     );
   }
@@ -202,7 +203,14 @@ class _FollowScreenState extends State<FollowScreen> {
     return null;
   }
 
-  Widget _panel() => _GuidancePanel(
+  /// Only this part follows the compass: redrawing the whole screen, map
+  /// included, many times a second made it lag.
+  Widget _panel() => ListenableBuilder(
+    listenable: Listenable.merge([?widget.services.heading]),
+    builder: (context, _) => _panelNow(),
+  );
+
+  Widget _panelNow() => _GuidancePanel(
     guide: _mine ? _f.guide : null,
     me: _f.me,
     pos: _f.pos,
@@ -215,14 +223,10 @@ class _FollowScreenState extends State<FollowScreen> {
     aim: _mine && !_f.gpsLost ? _f.aim : null,
     facing: facing(
       compassDeg: widget.services.heading?.heading,
-      compassErrorDeg: _f.compassSuspect
-          ? math.max(compassRoughDeg,
-              widget.services.heading?.accuracyDeg ?? compassRoughDeg)
-          : widget.services.heading?.accuracyDeg,
+      compassErrorDeg: widget.services.heading?.accuracyDeg,
       walkingDeg: _f.walkingDeg,
     ),
-    onFlip: (v) =>
-        _f.active ? _f.setTowardStart(v) : _start(towardStart: v),
+    onFlip: (v) => _f.active ? _f.setTowardStart(v) : _start(towardStart: v),
     onStop: _stop,
     home: _home,
     wasHome: _wasHome,
@@ -317,33 +321,40 @@ class _FollowScreenState extends State<FollowScreen> {
     return Stack(
       children: [
         Positioned.fill(
-          child: TrailView(
-            key: _mapKey,
-            controller: _map,
-            points: line,
-            legs: legs,
-            live: _home,
-            color: widget.color,
-            lineWidth: 6,
-            maps: maps,
-            settings: settings,
-            showTiles: widget.services.showTiles,
-            initial: (size) => fitView(
-              _shown,
-              width: size.width,
-              height: size.height,
-              maxZoom: 17,
-            ),
-            me: _mine ? _f.me : null,
-            showAccuracy: true,
-            stepsBack: _mine ? _f.stepsBack : const [],
-            heading: widget.services.heading,
-            endPin: TrailPin.finish,
-            endAt: _shown.lastOrNull,
-            creditBottom: controlsBottom,
-            onUserMove: () {
-              if (_follow) setState(() => _follow = false);
+          child: Glide(
+            fix: _mine ? _f.me : null,
+            active: _mine && _f.active && !_f.gpsLost,
+            onMove: (p) {
+              if (_follow) _map.move(p);
             },
+            builder: (me) => TrailView(
+              key: _mapKey,
+              controller: _map,
+              points: line,
+              legs: legs,
+              live: _home,
+              color: widget.color,
+              lineWidth: 6,
+              maps: maps,
+              settings: settings,
+              showTiles: widget.services.showTiles,
+              initial: (size) => fitView(
+                _shown,
+                width: size.width,
+                height: size.height,
+                maxZoom: 17,
+              ),
+              me: me,
+              showAccuracy: true,
+              stepsBack: _mine ? _f.stepsBack : const [],
+              heading: widget.services.heading,
+              endPin: TrailPin.finish,
+              endAt: _shown.lastOrNull,
+              creditBottom: controlsBottom,
+              onUserMove: () {
+                if (_follow) setState(() => _follow = false);
+              },
+            ),
           ),
         ),
         if (_banner case final text?)
@@ -501,7 +512,8 @@ class _GuidancePanel extends StatelessWidget {
                   key: const Key('guide_arrow'),
                   size: 64,
                   color: const Color(0xFF1E6FE8).withValues(
-                      alpha: to!.from == FacingFrom.roughCompass ? 0.45 : 1),
+                    alpha: to!.from == FacingFrom.roughCompass ? 0.45 : 1,
+                  ),
                 ),
               ),
             const SizedBox(width: 16),
@@ -517,14 +529,11 @@ class _GuidancePanel extends StatelessWidget {
                   Text(
                     '${formatDistance(straight)} straight line · '
                     '${gpsLost ? 'no GPS: no arrow until it is back' : switch (to?.from) {
-                      FacingFrom.compass => 'arrow = turn this way',
-                      FacingFrom.walking =>
-                        'compass disturbed, arrow = from the way you walk',
-                      FacingFrom.roughCompass =>
-                        'arrow is rough: move the phone in a figure 8',
-                      null =>
-                        'compass disturbed: walk a few steps, away from metal',
-                    }}',
+                            FacingFrom.compass => 'arrow = turn this way',
+                            FacingFrom.walking => 'arrow = from the way you walk',
+                            FacingFrom.roughCompass => 'arrow is rough: move the phone in a figure 8',
+                            null => 'finding your direction: walk a few steps',
+                          }}',
                     style: t.bodySmall,
                   ),
                   const SizedBox(height: 8),

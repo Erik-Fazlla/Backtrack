@@ -48,10 +48,19 @@ class PhoneDirection(private val context: Context, messenger: BinaryMessenger) :
     private var nextPlaceAt = 0L
     private var nextSendAt = 0L
 
-    /** Google's own estimate: only logged, to compare the two on real walks. */
+    /**
+     * Google's estimate. On the walk of 2026-12-31 it was closer to the way
+     * walked than ours, most of all near iron (14 against 24 degrees).
+     */
     private var google: Pair<Float, Float>? = null
+    private var googleAt = 0L
+
+    /** Gyroscope only: magnets cannot bend it, but its zero is anywhere. */
+    private val g = FloatArray(9)
+    private var turn: Double? = null
     private val googleListener = DeviceOrientationListener {
         google = it.headingDegrees to it.headingErrorDegrees
+        googleAt = SystemClock.elapsedRealtime()
     }
 
     init {
@@ -66,7 +75,7 @@ class PhoneDirection(private val context: Context, messenger: BinaryMessenger) :
     override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
         stop()
         sink = events
-        for (type in listOf(Sensor.TYPE_ROTATION_VECTOR, Sensor.TYPE_MAGNETIC_FIELD)) {
+        for (type in listOf(Sensor.TYPE_ROTATION_VECTOR, Sensor.TYPE_MAGNETIC_FIELD, Sensor.TYPE_GAME_ROTATION_VECTOR)) {
             sensors.getDefaultSensor(type)?.let { sensors.registerListener(this, it, PERIOD_US) }
         }
         try {
@@ -91,6 +100,7 @@ class PhoneDirection(private val context: Context, messenger: BinaryMessenger) :
             Log.w("PhoneDirection", "no Google orientation", e)
         }
         google = null
+        turn = null
         hasRotation = false
         strength = Float.NaN
         dip = Float.NaN
@@ -107,6 +117,11 @@ class PhoneDirection(private val context: Context, messenger: BinaryMessenger) :
         if (event.sensor.type == Sensor.TYPE_MAGNETIC_FIELD) return magnetic(event.values)
         // Some phones reject a vector longer than 4.
         event.values.copyInto(vector, 0, 0, minOf(4, event.values.size))
+        if (event.sensor.type == Sensor.TYPE_GAME_ROTATION_VECTOR) {
+            SensorManager.getRotationMatrixFromVector(g, vector)
+            turn = forward(g)
+            return
+        }
         SensorManager.getRotationMatrixFromVector(r, vector)
         hasRotation = true
         send(if (event.values.size > 4) event.values[4] else -1f)
@@ -132,21 +147,17 @@ class PhoneDirection(private val context: Context, messenger: BinaryMessenger) :
         nextSendAt = now + 40
         val here = place(now)
 
-        // Forward is the top edge of a flat phone and the back of an upright
-        // one. Their sum moves smoothly from one to the other.
-        val east = r[1] - r[2]
-        val north = r[4] - r[5]
-        val known = hypot(east, north) > 0.5f
-        val magnetic = Math.toDegrees(atan2(east, north).toDouble())
-        val heading = (magnetic + (here?.declination ?: 0f) + 360) % 360
+        val own = forward(r)?.let { (it + (here?.declination ?: 0f) + 360) % 360 }
+        // Google's is for a phone held flat or tilted, not upright.
+        val g = google?.takeIf { now - googleAt < 1000 && it.first.isFinite() }
+        val heading = if (own != null && g != null && abs(r[7]) < 0.7f) g.first.toDouble() else own
 
         // Where the field itself points, seen from the sensor's own north:
         // apart while the sensor is still catching up after a disturbance.
         val apart = if (fieldEast.isNaN()) 0.0 else Math.toDegrees(atan2(fieldEast, fieldNorth).toDouble())
-        val bent = abs(apart) > MAX_APART || here != null && !strength.isNaN() && (
-            abs(strength - here.fieldStrength / 1000) > MAX_STRENGTH_OFF * here.fieldStrength / 1000 ||
-                abs(dip - here.inclination) > MAX_DIP_OFF
-            )
+        val strengthOff = if (here == null || strength.isNaN()) 0f else abs(strength / (here.fieldStrength / 1000) - 1)
+        val dipOff = if (here == null || dip.isNaN()) 0f else abs(dip - here.inclination)
+        val bent = abs(apart) > MAX_APART || strengthOff > MAX_STRENGTH_OFF || dipOff > MAX_DIP_OFF
         var error = when (status) {
             SensorManager.SENSOR_STATUS_ACCURACY_HIGH -> 15.0
             SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM -> 25.0
@@ -155,11 +166,13 @@ class PhoneDirection(private val context: Context, messenger: BinaryMessenger) :
         }
         if (sensorErrorRad > 0) error = max(error, Math.toDegrees(sensorErrorRad.toDouble()))
         if (bent) error = max(error, 90.0)
+        else if (strengthOff > SOME_STRENGTH_OFF || dipOff > SOME_DIP_OFF) error = max(error, 28.0)
 
-        val g = google
         sink?.success(
             mapOf(
-                "deg" to if (known) heading else null,
+                "deg" to heading,
+                "own" to own,
+                "turn" to turn,
                 "err" to error,
                 "status" to status,
                 "bent" to bent,
@@ -174,6 +187,16 @@ class PhoneDirection(private val context: Context, messenger: BinaryMessenger) :
                 "googleErr" to g?.second?.toDouble(),
             ),
         )
+    }
+
+    /**
+     * Forward is the top edge of a flat phone and the back of an upright one.
+     * Their sum moves smoothly from one to the other. Null when neither.
+     */
+    private fun forward(m: FloatArray): Double? {
+        val east = m[1] - m[2]
+        val north = m[4] - m[5]
+        return if (hypot(east, north) > 0.5f) Math.toDegrees(atan2(east, north).toDouble()) else null
     }
 
     private fun Float.orNull() = if (isNaN()) null else toDouble()
@@ -206,9 +229,11 @@ class PhoneDirection(private val context: Context, messenger: BinaryMessenger) :
     private companion object {
         const val PERIOD_US = 40_000
 
-        /** Phones are off by some 10 % anyway. */
-        const val MAX_STRENGTH_OFF = 0.25f
-        const val MAX_DIP_OFF = 12f
+        /** From the walk of 2026-12-31: within SOME it was right, beyond MAX not. */
+        const val SOME_STRENGTH_OFF = 0.25f
+        const val SOME_DIP_OFF = 12f
+        const val MAX_STRENGTH_OFF = 0.40f
+        const val MAX_DIP_OFF = 18f
         const val MAX_APART = 25.0
     }
 }

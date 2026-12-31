@@ -268,6 +268,17 @@ class _TrailViewState extends State<TrailView> {
     _restyle();
   }
 
+  bool _visible = true;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = TickerMode.valuesOf(context).enabled;
+    if (visible == _visible) return;
+    _visible = visible;
+    if (visible) _sync();
+  }
+
   @override
   void didUpdateWidget(TrailView old) {
     super.didUpdateWidget(old);
@@ -464,6 +475,8 @@ class _TrailViewState extends State<TrailView> {
 
   /// Send what changed. One round at a time; changes meanwhile make one more.
   Future<void> _sync() async {
+    // Covered by another screen: drawing it would only slow that one down.
+    if (!_visible) return;
     if (_sending) {
       _again = true;
       return;

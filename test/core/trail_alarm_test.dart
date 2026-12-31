@@ -214,7 +214,7 @@ void main() {
   group('real walks', skip: logs.existsSync() ? false : 'no local logs', () {
     List<TrackPoint> load(String path) => [
           for (final l in File(path).readAsLinesSync())
-            if (l.contains('"lat"') && !l.contains('"pre"'))
+            if (l.contains('"lat"') && !l.contains('"pre"') && !l.contains('"start"'))
               TrackPoint.fromJson(jsonDecode(l) as Map<String, Object?>)
         ];
     List<TrackPoint> reversed(List<TrackPoint> raw) => [
