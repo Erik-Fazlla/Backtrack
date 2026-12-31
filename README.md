@@ -65,4 +65,4 @@ Maps drawn by [MapLibre](https://maplibre.org) (BSD). Map labels use Roboto
 
 ## License
 
-[MIT](LICENSE)
+© 2026 Erik Fazlla. [All rights reserved](LICENSE).
