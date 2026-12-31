@@ -38,6 +38,7 @@ List<Heard> walk(List<TrackPoint> trail, List<TrackPoint> path,
     pos = guide.locate(me, near: pos);
     final w = alarm.update(
       offTrailM: pos.offTrailM,
+      nearestM: guide.locate(me).offTrailM,
       accuracyM: me.accuracyM,
       remainingM: guide.remainingM(pos, towardStart: towardStart),
       shortestM:
@@ -76,19 +77,19 @@ void main() {
   final trail = [for (var n = 0; n <= 600; n += 10) at(n.toDouble(), 0)];
   List<TrailWarning> kinds(List<Heard> h) => [for (final x in h) x.warning];
 
-  test('leaving the trail: a nudge below 30 m, the strong one below 36 m', () {
+  test('leaving the trail: told by 25 m, strongly by 34 m', () {
     final h = walk(trail, steps([(600, 0), (400, 0), (400, 60)]));
     expect(kinds(h).take(2), [TrailWarning.drifting, TrailWarning.offTrail]);
-    expect(h[0].offM, lessThan(30));
-    expect(h[1].offM, lessThan(36));
+    expect(h[0].offM, lessThan(25));
+    expect(h[1].offM, lessThan(34));
   });
 
-  test('keeps warning every 30 s while you walk on off the trail', () {
+  test('keeps warning every 15 s while you walk on off the trail', () {
     final h = walk(trail, steps([(600, 0), (400, 0), (400, 200)]));
     final strong =
         h.where((x) => x.warning == TrailWarning.offTrail).toList();
     expect(strong.length, greaterThanOrEqualTo(4));
-    expect(strong[1].sec - strong[0].sec, closeTo(30, 1));
+    expect(strong[1].sec - strong[0].sec, closeTo(15, 1));
   });
 
   test('quiet while you walk back, then says you are on the trail', () {

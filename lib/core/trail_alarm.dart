@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 /// What the walker should be told right now.
 enum TrailWarning {
-  /// A little off the line: one short buzz.
+  /// Leaving the line: a short sound and buzz.
   drifting,
 
   /// Clearly off the trail. Repeats until you come back.
@@ -22,7 +22,7 @@ enum TrailWarning {
 /// 20 m from an earlier walk on the same street, so 20 m is the floor.
 class TrailAlarm {
   static const driftM = 20.0;
-  static const driftHold = Duration(seconds: 5);
+  static const driftHold = Duration(seconds: 2);
   static const offM = 30.0;
   static const offHold = Duration(seconds: 2);
   static const clearM = 15.0;
@@ -31,7 +31,7 @@ class TrailAlarm {
   /// a parallel path or a GPS offset must not keep the warning up for ever.
   static const softClear = Duration(seconds: 15);
   static const nudgeGap = Duration(seconds: 60);
-  static const repeatEvery = Duration(seconds: 30);
+  static const repeatEvery = Duration(seconds: 15);
 
   /// Coming at least this much closer between repeats counts as "heading
   /// back": stay quiet.
@@ -73,9 +73,11 @@ class TrailAlarm {
 
   /// Feed every good position. [remainingM] is the distance left from where
   /// you are on the trail, [shortestM] the same over every part of the trail
-  /// passing here (see TrailGuide.shortestRemainingM).
+  /// passing here (see TrailGuide.shortestRemainingM). [nearestM] is the
+  /// distance to the nearest part of the trail, whichever part you are on.
   TrailWarning? update({
     required double offTrailM,
+    required double nearestM,
     required double accuracyM,
     required double remainingM,
     required double shortestM,
@@ -88,12 +90,13 @@ class TrailAlarm {
       if (offTrailM > driftM) return null;
       _joined = true;
     }
-    return _distance(offTrailM, slack, time) ??
+    return _distance(offTrailM, nearestM, slack, time) ??
         _direction(remainingM, shortestM, time);
   }
 
-  TrailWarning? _distance(double d, double slack, DateTime time) {
-    _farSince = d > driftM + slack ? _farSince ?? time : null;
+  TrailWarning? _distance(
+      double d, double nearest, double slack, DateTime time) {
+    _farSince = nearest > driftM + slack ? _farSince ?? time : null;
     _veryFarSince = d > offM + slack ? _veryFarSince ?? time : null;
 
     _nearSince = d <= driftM + slack ? _nearSince ?? time : null;

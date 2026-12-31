@@ -20,9 +20,6 @@ abstract class GuideAlerts {
     String? toward,
     required bool towardStart,
     bool gpsOff = false,
-
-    /// An earlier warning did not turn you round: make a sound as well.
-    bool loud = false,
   });
   Future<void> clear();
 }
@@ -68,7 +65,7 @@ String compassPoint(double deg) => _compass[((deg % 360) / 45).round() % 8];
 /// [wait, buzz, wait, buzz, ...] in ms. Each one feels different in a pocket.
 /// The motor already runs at full power, so stronger means longer.
 List<int> guideBuzz(GuideSignal s) => switch (s) {
-      GuideSignal.drifting => const [0, 900],
+      GuideSignal.drifting => const [0, 900, 150, 900],
       // Start plays the real warning once, so you know what to expect.
       GuideSignal.started ||
       GuideSignal.offTrail =>
@@ -83,7 +80,25 @@ List<int> guideBuzz(GuideSignal s) => switch (s) {
       GuideSignal.arrived => const [0, 300, 150, 300, 150, 1000],
     };
 
-/// Vibrates (as an alarm, which Android also allows with the screen off) and
+/// How long the alarm sound plays with the buzz, in ms; 0 for none.
+///
+/// Every warning sounds from the first time on. On the walk of 2026-12-31 the
+/// phone buzzed for 5.6 s at full power in the pocket and it was not noticed;
+/// the repeat with sound was, but by then the trail was 62 m away.
+int guideSound(GuideSignal s) => switch (s) {
+      GuideSignal.offTrail ||
+      GuideSignal.wrongWay ||
+      GuideSignal.gpsLost =>
+        4000,
+      // Start lets you hear that the alarm volume is up.
+      GuideSignal.drifting || GuideSignal.started => 1500,
+      GuideSignal.backOnTrail ||
+      GuideSignal.gpsBack ||
+      GuideSignal.arrived =>
+        0,
+    };
+
+/// Sounds and vibrates (as an alarm, which Android also allows with the screen off) and
 /// shows a message on the lock screen.
 class PhoneGuideAlerts implements GuideAlerts {
   static const _channel = MethodChannel('backtrack/guide_alerts');
@@ -95,23 +110,27 @@ class PhoneGuideAlerts implements GuideAlerts {
     String? toward,
     required bool towardStart,
     bool gpsOff = false,
-    bool loud = false,
   }) async {
-    // The buzz matters most: it must not wait for, or fail with, the message.
+    // Sound and buzz matter most: they must not wait for, or fail with, each
+    // other or the message.
+    final ms = guideSound(signal);
+    final sound = ms == 0
+        ? Future<void>.value()
+        : _channel.invokeMethod<void>('sound', {'ms': ms});
     final buzz = Vibration.vibrate(pattern: guideBuzz(signal));
+    final played = Future.wait([sound, buzz])..ignore();
     final m = guideMessage(signal,
         awayM: awayM,
         toward: toward,
         towardStart: towardStart,
         gpsOff: gpsOff);
     try {
-      if (loud) await _channel.invokeMethod('sound');
       m == null
           ? await clear()
           : await _channel
               .invokeMethod('show', {'title': m.$1, 'text': m.$2});
     } finally {
-      await buzz;
+      await played;
     }
   }
 
