@@ -4,12 +4,20 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 
 class MainActivity : FlutterActivity() {
+    private var alerts: GuideAlerts? = null
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        GuideAlerts(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
+        alerts = GuideAlerts(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         flutterEngine.platformViewsController.registry.registerViewFactory(
             "backtrack/terrain3d",
             Terrain3dFactory(flutterEngine.dartExecutor.binaryMessenger),
         )
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        alerts?.dispose()
+        alerts = null
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 }

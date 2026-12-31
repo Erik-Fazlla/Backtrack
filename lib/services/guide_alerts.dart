@@ -20,8 +20,17 @@ abstract class GuideAlerts {
     String? toward,
     required bool towardStart,
     bool gpsOff = false,
+
+    /// Go on, like a phone call, until [quiet] or until it is noticed.
+    bool ring = false,
   });
+
+  /// End a ringing alarm.
+  Future<void> quiet();
   Future<void> clear();
+
+  /// Called when a ringing alarm was noticed on the phone; it has ended.
+  set onNoticed(void Function(String how) f);
 }
 
 const _compass = [
@@ -104,13 +113,29 @@ class PhoneGuideAlerts implements GuideAlerts {
   static const _channel = MethodChannel('backtrack/guide_alerts');
 
   @override
+  set onNoticed(void Function(String how) f) =>
+      _channel.setMethodCallHandler((c) async {
+        if (c.method == 'noticed') f('${c.arguments}');
+      });
+
+  @override
   Future<void> tell(
     GuideSignal signal, {
     double? awayM,
     String? toward,
     required bool towardStart,
     bool gpsOff = false,
+    bool ring = false,
   }) async {
+    final m = guideMessage(signal,
+        awayM: awayM,
+        toward: toward,
+        towardStart: towardStart,
+        gpsOff: gpsOff);
+    if (ring && m != null) {
+      return _channel.invokeMethod('ring',
+          {'title': m.$1, 'text': m.$2, 'buzz': guideBuzz(signal)});
+    }
     // Sound and buzz matter most: they must not wait for, or fail with, each
     // other or the message.
     final ms = guideSound(signal);
@@ -119,11 +144,6 @@ class PhoneGuideAlerts implements GuideAlerts {
         : _channel.invokeMethod<void>('sound', {'ms': ms});
     final buzz = Vibration.vibrate(pattern: guideBuzz(signal));
     final played = Future.wait([sound, buzz])..ignore();
-    final m = guideMessage(signal,
-        awayM: awayM,
-        toward: toward,
-        towardStart: towardStart,
-        gpsOff: gpsOff);
     try {
       m == null
           ? await clear()
@@ -133,6 +153,9 @@ class PhoneGuideAlerts implements GuideAlerts {
       await played;
     }
   }
+
+  @override
+  Future<void> quiet() => _channel.invokeMethod('quiet');
 
   @override
   Future<void> clear() => _channel.invokeMethod('clear');

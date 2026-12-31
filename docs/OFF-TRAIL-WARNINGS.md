@@ -20,16 +20,30 @@ warning they noticed was the repeat 30 s later, the first one with sound, at
 62 m. So a buzz alone does not count as a warning: every warning now sounds
 from the first time on.
 
+Checked afterwards with 0.4.2 on the locked phone (Location switched off by
+cable): the alarm sound was heard with the screen off. A warning that ends after
+a few seconds can still be missed, so from 0.4.3 the strong ones ring like a
+phone call until they are noticed.
+
 ## Rules now
 
 | Warning | When | Buzz |
 |---|---|---|
 | Leaving the trail | more than 20 m from every part of the trail for 2 s | 1.5 s of alarm sound, two of 0.9 s; at most once a minute |
-| Off trail | more than 30 m for 2 s, then every 15 s unless you come 8 m closer | 4 s of alarm sound, five long (5.6 s) |
-| Wrong way | 40 m further from the goal while on the trail, again every 100 m | 4 s of alarm sound, twelve quick (5 s) |
-| No GPS | no usable position for 60 s, or Location switched off | 4 s of alarm sound, one of 3.5 s; again every 5 minutes |
+| Off trail | more than 30 m for 2 s | **rings until noticed**: alarm sound with five long buzzes, over and over |
+| Wrong way | 40 m further from the goal while on the trail, again every 100 m | **rings until noticed**, twelve quick buzzes |
+| No GPS | no usable position for 60 s, or Location switched off | **rings until noticed**, one buzz of 3.5 s; again every 5 minutes |
 | Back on trail | within 15 m, or within 20 m for 15 s, after a warning | two light |
 | Arrived | within 15 m of the goal; guiding and GPS end | short, short, long |
+
+Noticed means any of: Silence on the lock-screen message, the message swiped
+away, the phone unlocked, Backtrack opened, 8 m closer to the trail for three
+positions in a row, back on the trail, 20 m back the right way, GPS back, or
+guiding stopped. After Silence, unlocking or opening the app the same warning
+stays quiet for 60 s; still off the trail and not coming closer, or 10 m further
+the wrong way, it rings again. No GPS rings again after 5 minutes.
+With Backtrack open on the screen a warning plays once (4 s of sound, about 5 s
+of buzz) and does not ring; off the trail it repeats every 15 s.
 
 The phone's motor already runs at full power, so stronger means longer. Sound
 uses the alarm volume and also plays when the phone is on silent. Guiding starts
