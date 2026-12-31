@@ -11,7 +11,9 @@ Everything stays on your phone: no account, no cloud, no tracking.
 - **Record** your trail from GPS alone (works with no signal or mobile data).
   A GPS indicator turns green when the position is accurate enough to start.
 - **Take me back / Follow** a trail: an arrow shows which way to turn, the
-  distance left counts down, and the phone vibrates if you leave the trail.
+  distance left counts down, and the phone rings and vibrates if you leave the
+  trail, also when it is locked. GPS can be 20 m off or late: always look
+  around you too. Not yet tested on a long mountain walk.
 - **Offline maps** (Protomaps `.pmtiles`), light or dark style, rotatable map,
   compass and a direction beam on your position. Full-screen map mode.
 - **Library** of saved journeys with search, sorting and categories
