@@ -23,10 +23,14 @@ class _Alerts implements GuideAlerts {
           String? toward,
           required bool towardStart,
           bool gpsOff = false,
-          bool loud = false}) async =>
+          bool ring = false}) async =>
       heard.add(signal);
   @override
   Future<void> clear() async {}
+  @override
+  Future<void> quiet() async {}
+  @override
+  set onNoticed(void Function(String how) f) {}
 }
 
 /// Collects lines and writes the file once per walk: flushing every point to

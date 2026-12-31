@@ -99,7 +99,9 @@ class TrailAlarm {
     _farSince = nearest > driftM + slack ? _farSince ?? time : null;
     _veryFarSince = d > offM + slack ? _veryFarSince ?? time : null;
 
-    _nearSince = d <= driftM + slack ? _nearSince ?? time : null;
+    // A fix that gets worse is no proof of being back once you were clearly off.
+    final near = _level == 2 ? driftM : driftM + slack;
+    _nearSince = d <= near ? _nearSince ?? time : null;
 
     if (_level > 0 &&
         (d <= clearM || _held(_nearSince, softClear, time))) {

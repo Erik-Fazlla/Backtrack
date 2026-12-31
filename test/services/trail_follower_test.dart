@@ -17,16 +17,28 @@ class _Alerts implements GuideAlerts {
   bool fail = false;
   bool? gpsOff;
   int cleared = 0;
+  bool ringing = false;
+  int rings = 0;
+  void Function(String how)? notice;
   @override
   Future<void> tell(GuideSignal signal,
       {double? awayM,
       String? toward,
       required bool towardStart,
-      bool gpsOff = false}) async {
+      bool gpsOff = false,
+      bool ring = false}) async {
     heard.add(signal);
+    if (ring) rings++;
+    ringing = ring;
     this.gpsOff = gpsOff;
     if (fail) throw StateError('no vibrator');
   }
+
+  @override
+  Future<void> quiet() async => ringing = false;
+
+  @override
+  set onNoticed(void Function(String how) f) => notice = f;
 
   @override
   Future<void> clear() async => cleared++;
@@ -270,6 +282,220 @@ void main() {
     expect(lines.where((l) => l['told'] == 'offTrail'), isNotEmpty);
     expect(lines.where((l) => l.containsKey('alertError')), isNotEmpty);
     expect(lines.where((l) => l.containsKey('off')).length, 61);
+  });
+
+  group('the alarm rings until it is noticed:', () {
+    late _PhoneGps gps;
+    late _Alerts alerts;
+    late TrailFollower f;
+    late int s;
+    late bool inFront;
+
+    /// One reading a second, [e] metres off the trail.
+    void walk(Iterable<num> es) {
+      for (final e in es) {
+        s++;
+        gps.fix(at(300, e.toDouble(), s), locked: true);
+      }
+    }
+
+    Iterable<int> steps(int from, int to) =>
+        [for (var i = from; from < to ? i <= to : i >= to; i += (to - from).sign) i];
+
+    setUp(() async {
+      gps = _PhoneGps();
+      alerts = _Alerts();
+      s = 0;
+      inFront = false;
+      f = TrailFollower(
+          positions: () => gps.positions(background: true),
+          alerts: alerts,
+          inFront: () => inFront,
+          now: () => t0.add(Duration(seconds: s)));
+      await f.start(trail: trail, title: 'x');
+    });
+    tearDown(() => f.stop());
+
+    test('the first nudge does not ring, off trail does and goes on', () {
+      walk(steps(0, 28));
+      expect(alerts.heard.last, GuideSignal.drifting);
+      expect(alerts.ringing, isFalse);
+      walk(steps(29, 40));
+      expect(alerts.heard.last, GuideSignal.offTrail);
+      expect(alerts.ringing, isTrue);
+      walk(List.filled(300, 60));
+      expect(alerts.ringing, isTrue);
+    });
+
+    test('Silence: quiet for a minute, then again if still off', () {
+      walk(steps(0, 40));
+      alerts.ringing = false; // the phone ends it by itself
+      alerts.notice!('silence');
+      walk(List.filled(50, 60));
+      expect(alerts.ringing, isFalse);
+      walk(List.filled(30, 60));
+      expect(alerts.ringing, isTrue);
+    });
+
+    test('walking back ends it; turning away again starts it again', () {
+      walk([...steps(0, 60), ...steps(59, 45)]);
+      expect(alerts.ringing, isFalse);
+      walk([...steps(46, 60), ...List.filled(20, 60)]);
+      expect(alerts.ringing, isTrue);
+    });
+
+    test('one GPS jump towards the trail does not end it', () {
+      walk([...steps(0, 45), ...List.filled(8, 45), 25, 45, 45]);
+      expect(alerts.ringing, isTrue);
+    });
+
+    test('back on the trail, stopping or turning the goal round ends it',
+        () async {
+      walk([...steps(0, 40), ...steps(39, 5)]);
+      expect(alerts.heard.last, GuideSignal.backOnTrail);
+      expect(alerts.ringing, isFalse);
+
+      walk(steps(6, 45));
+      expect(alerts.ringing, isTrue);
+      f.setTowardStart(false);
+      expect(alerts.ringing, isFalse);
+
+      walk(List.filled(20, 45));
+      expect(alerts.ringing, isTrue);
+      await f.stop();
+      expect(alerts.ringing, isFalse);
+    });
+
+    test('app open on the screen: warns, does not ring; locked again: rings',
+        () {
+      inFront = true;
+      walk(steps(0, 45));
+      expect(alerts.heard.last, GuideSignal.offTrail);
+      expect(alerts.rings, 0);
+      inFront = false;
+      walk(List.filled(20, 45));
+      expect(alerts.ringing, isTrue);
+    });
+
+    test('no GPS rings, and ends when GPS is back', () {
+      gps.switchOff();
+      expect(alerts.heard.last, GuideSignal.gpsLost);
+      expect(alerts.ringing, isTrue);
+      walk([0]);
+      expect(alerts.heard.last, GuideSignal.gpsBack);
+      expect(alerts.ringing, isFalse);
+    });
+
+    test('wrong way rings until you turn round', () {
+      for (var n = 200; n <= 260; n++) {
+        s++;
+        gps.fix(at(n.toDouble(), 0, s));
+      }
+      expect(alerts.heard.last, GuideSignal.wrongWay);
+      expect(alerts.ringing, isTrue);
+      for (var n = 259; n >= 200; n--) {
+        s++;
+        gps.fix(at(n.toDouble(), 0, s));
+      }
+      expect(alerts.ringing, isFalse);
+    });
+
+    /// Along the trail, [e] metres beside it.
+    void along(int from, int to, [double e = 0]) {
+      for (final n in steps(from, to)) {
+        s++;
+        gps.fix(at(n.toDouble(), e, s), locked: true);
+      }
+    }
+
+    test('wrong way keeps ringing while hovering beside the trail', () {
+      along(60, 120);
+      expect(alerts.ringing, isTrue);
+      along(121, 150, 25); // a first nudge would come here
+      expect(alerts.ringing, isTrue);
+      along(151, 170);
+      along(171, 190, 25); // and a silent one here
+      expect(alerts.ringing, isTrue);
+      expect(alerts.heard.last, GuideSignal.wrongWay);
+    });
+
+    test('wrong way, Silence: rings again when walking on, not standing', () {
+      along(60, 115);
+      expect(alerts.ringing, isTrue);
+      alerts.ringing = false;
+      alerts.notice!('silence');
+      for (var i = 0; i < 90; i++) {
+        along(115, 116);
+      }
+      expect(alerts.ringing, isFalse);
+      along(117, 140);
+      expect(alerts.ringing, isTrue);
+    });
+
+    test('wrong way seen on the screen, then locked: rings', () {
+      inFront = true;
+      along(60, 115);
+      expect(alerts.heard.last, GuideSignal.wrongWay);
+      expect(alerts.rings, 0);
+      inFront = false;
+      along(116, 180);
+      expect(alerts.ringing, isTrue);
+    });
+
+    test('wrong way comes back after GPS was lost', () {
+      along(60, 115);
+      gps.switchOff();
+      along(116, 117);
+      expect(alerts.heard.last, GuideSignal.gpsBack);
+      along(118, 190);
+      expect(alerts.heard.last, GuideSignal.wrongWay);
+      expect(alerts.ringing, isTrue);
+    });
+
+    test('off trail: a worse GPS reading does not end it', () {
+      walk(steps(0, 34));
+      expect(alerts.ringing, isTrue);
+      for (var i = 0; i < 40; i++) {
+        s++;
+        final p = at(300, 34, s);
+        gps.fix(TrackPoint(
+            lat: p.lat, lon: p.lon, accuracyM: 25, time: p.time));
+      }
+      expect(alerts.heard, isNot(contains(GuideSignal.backOnTrail)));
+      expect(alerts.ringing, isTrue);
+    });
+
+    test('noticing nothing changes nothing', () {
+      alerts.notice!('unlock');
+      walk(steps(0, 40));
+      expect(alerts.ringing, isTrue);
+    });
+  });
+
+  test('ringing and noticing go through to the phone', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final calls = <MethodCall>[];
+    final m = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const guide = MethodChannel('backtrack/guide_alerts');
+    m.setMockMethodCallHandler(guide, (c) async {
+      calls.add(c);
+      return null;
+    });
+    addTearDown(() => m.setMockMethodCallHandler(guide, null));
+    final how = <String>[];
+    final a = PhoneGuideAlerts()..onNoticed = how.add;
+    await a.tell(GuideSignal.offTrail, towardStart: true, ring: true);
+    expect(calls.single.method, 'ring');
+    expect((calls.single.arguments as Map)['buzz'],
+        guideBuzz(GuideSignal.offTrail));
+    await m.handlePlatformMessage(
+        guide.name,
+        const StandardMethodCodec()
+            .encodeMethodCall(const MethodCall('noticed', 'silence')),
+        (_) {});
+    expect(how, ['silence']);
+    await a.quiet();
+    expect(calls.last.method, 'quiet');
   });
 
   test('every warning sounds from the first time on', () {

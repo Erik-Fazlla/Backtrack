@@ -67,6 +67,8 @@ Future<void> main() async {
     positions: location.positions,
     releaseGps: () => gps.stop(),
     alerts: PhoneGuideAlerts(),
+    inFront: () =>
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
     logDir: Directory('${base.path}/sessions'),
   );
   // While guiding, the indicator listens in instead of opening its own GPS.
@@ -205,7 +207,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _foreground = state == AppLifecycleState.resumed;
-    if (_foreground) _restartGps();
+    if (_foreground) {
+      widget.services.follower.noticed('app opened');
+      _restartGps();
+    }
     _syncGps();
   }
 

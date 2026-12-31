@@ -24,8 +24,11 @@ class TrailFollower extends ChangeNotifier {
     this.releaseGps,
     this.alerts,
     this.logDir,
+    this.inFront,
     DateTime Function()? now,
-  }) : _now = now ?? DateTime.now;
+  }) : _now = now ?? DateTime.now {
+    alerts?.onNoticed = noticed;
+  }
 
   /// GPS stream that keeps running in the background.
   final Stream<TrackPoint> Function() positions;
@@ -37,12 +40,18 @@ class TrailFollower extends ChangeNotifier {
 
   final GuideAlerts? alerts;
 
+  /// Is the app open on the screen? Then one alarm is enough: you see it.
+  final bool Function()? inFront;
+
   /// Where the way back is logged (phone only), to check warnings afterwards.
   final Directory? logDir;
   final DateTime Function() _now;
 
   static const gpsLostAfter = Duration(seconds: 60);
   static const gpsLostRepeat = Duration(minutes: 5);
+
+  /// Noticed, but still off the trail after this long: the alarm rings again.
+  static const noticedFor = Duration(seconds: 60);
 
   /// Straight-line distance from where guiding began before "arrived" ends it.
   /// A saved loop starts where it ends.
@@ -175,6 +184,9 @@ class TrailFollower extends ChangeNotifier {
 
   void setTowardStart(bool v) {
     if (v == _towardStart) return;
+    _quiet();
+    _noticed = null;
+    _wrongFarM = null;
     _towardStart = v;
     _arrived = false;
     _alarm.turnAround();
@@ -189,6 +201,9 @@ class TrailFollower extends ChangeNotifier {
   }
 
   Future<void> _end() async {
+    _quiet();
+    _noticed = null;
+    _wrongFarM = null;
     _watch?.cancel();
     _watch = null;
     final sub = _sub;
@@ -252,7 +267,8 @@ class TrailFollower extends ChangeNotifier {
       case TrailWarning.backOnTrail:
         _tell(GuideSignal.backOnTrail);
       case null:
-        break;
+        _quietWhenTurned(pos.offTrailM);
+        _followWrongWay(remaining);
     }
     notifyListeners();
   }
@@ -278,8 +294,128 @@ class TrailFollower extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The alarm that is ringing until you notice it.
+  GuideSignal? _ringing;
+
+  /// The furthest from the trail while it rings.
+  double _ringFarM = 0;
+
+  /// Positions in a row that say you are coming back: one GPS jump must not
+  /// end the alarm.
+  int _turnedFixes = 0;
+  static const _turnedHold = 3;
+
+  /// The alarm you last noticed, and when.
+  (GuideSignal, DateTime)? _noticed;
+
+  /// Warnings that must not be missed: they ring until noticed.
+  static bool _mustNotice(GuideSignal s) => switch (s) {
+        GuideSignal.offTrail ||
+        GuideSignal.wrongWay ||
+        GuideSignal.gpsLost =>
+          true,
+        _ => false,
+      };
+
+  /// You reacted: Silence, phone unlocked or app opened.
+  void noticed(String how) {
+    final s = _ringing;
+    if (s == null) return;
+    _noticed = (s, _now());
+    if (s == GuideSignal.wrongWay) {
+      _wrongTold = _now();
+      _wrongAgainM = (_wrongFarM ?? 0) + _wrongOnM;
+    }
+    _write({'noticed': s.name, 'how': how, 't': _now().toUtc().millisecondsSinceEpoch});
+    _quiet();
+  }
+
+  void _quiet() {
+    if (_ringing == null) return;
+    _ringing = null;
+    unawaited(_safely(() => alerts?.quiet()));
+  }
+
+  /// Walking back is noticing too.
+  void _quietWhenTurned(double offM) {
+    if (_ringing != GuideSignal.offTrail) return;
+    _ringFarM = math.max(_ringFarM, offM);
+    final turned = offM <= _ringFarM - TrailAlarm.approachM;
+    _turnedFixes = turned ? _turnedFixes + 1 : 0;
+    if (_turnedFixes < _turnedHold) return;
+    _write({'noticed': _ringing!.name, 'how': 'turned', 't': _now().toUtc().millisecondsSinceEpoch});
+    _quiet();
+  }
+
+  /// Told "wrong way" and not turned round yet: the most distance left since.
+  double? _wrongFarM;
+  int _wrongTurnedFixes = 0;
+  DateTime? _wrongTold;
+
+  /// After noticing it, only walking on the wrong way rings again.
+  double _wrongAgainM = 0;
+  static const _turnedM = 20.0;
+  static const _wrongOnM = 10.0;
+
+  /// The rules say "wrong way" once per 100 m. Until you really turn round it
+  /// must keep ringing, and come back if something else interrupted it.
+  void _followWrongWay(double remaining) {
+    if (_wrongFarM == null) return;
+    final far = _wrongFarM = math.max(_wrongFarM!, remaining);
+    _wrongTurnedFixes =
+        remaining <= far - _turnedM ? _wrongTurnedFixes + 1 : 0;
+    if (_wrongTurnedFixes >= _turnedHold) {
+      _wrongFarM = null;
+      if (_ringing == GuideSignal.wrongWay) {
+        _write({'noticed': 'wrongWay', 'how': 'turned', 't': _now().toUtc().millisecondsSinceEpoch});
+        _quiet();
+      }
+      return;
+    }
+    if (_ringing == null &&
+        remaining >= _wrongAgainM &&
+        _now().difference(_wrongTold!) >= noticedFor) {
+      _tell(GuideSignal.wrongWay);
+    }
+  }
+
   void _tell(GuideSignal s) {
-    _write({'told': s.name, 't': _now().toUtc().millisecondsSinceEpoch});
+    // Hovering beside the trail says nothing about the direction.
+    if (_ringing == GuideSignal.wrongWay &&
+        (s == GuideSignal.drifting || s == GuideSignal.backOnTrail)) {
+      return;
+    }
+    if (s == GuideSignal.offTrail) _wrongFarM = null;
+    if (s == GuideSignal.wrongWay && _wrongFarM == null) {
+      _wrongFarM = 0;
+      _wrongTurnedFixes = 0;
+      _wrongAgainM = 0;
+      _wrongTold = _now();
+    }
+    final ring = _mustNotice(s) && !(inFront?.call() ?? false);
+    if (_mustNotice(s)) {
+      if (_noticed case (final was, final at)
+          when was == s && _now().difference(at) < noticedFor) {
+        return;
+      }
+    } else {
+      _noticed = null;
+    }
+    if (ring) {
+      if (_ringing != s) {
+        _ringFarM = 0;
+        _turnedFixes = 0;
+      }
+      _ringing = s;
+    } else {
+      _quiet();
+    }
+    if (s == GuideSignal.wrongWay) _wrongTold = _now();
+    _write({
+      'told': s.name,
+      if (ring) 'ring': true,
+      't': _now().toUtc().millisecondsSinceEpoch,
+    });
     final pos = _pos, me = _me;
     double? away;
     String? toward;
@@ -293,6 +429,7 @@ class TrailFollower extends ChangeNotifier {
           toward: toward,
           towardStart: _towardStart,
           gpsOff: _gpsBroken,
+          ring: ring,
         )));
   }
 
