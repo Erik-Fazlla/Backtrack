@@ -90,4 +90,17 @@ void main() {
     }
     expect(r.status(t0.add(const Duration(seconds: 10))), GpsSignal.ready);
   });
+
+  test('still creeping one way with a small accuracy number: not ready', () {
+    // 2026-12-31: "3 m", standing still, 6 m further after 10 s.
+    final r = GpsReadiness(startedAt: t0);
+    for (var s = 0; s <= 10; s++) {
+      r.add(fix(s, north: s * 0.6, acc: 3));
+    }
+    expect(r.status(t0.add(const Duration(seconds: 10))), GpsSignal.settling);
+    for (var s = 11; s <= 22; s++) {
+      r.add(fix(s, north: 6, acc: 3));
+    }
+    expect(r.status(t0.add(const Duration(seconds: 22))), GpsSignal.ready);
+  });
 }

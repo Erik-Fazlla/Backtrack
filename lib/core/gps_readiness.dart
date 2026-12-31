@@ -28,6 +28,7 @@ class GpsReadiness {
     this.minFixes = 8,
     this.maxAccuracyM = 8,
     this.maxSpreadM = 6,
+    this.maxSlideM = 2,
     this.keep = const Duration(minutes: 2),
   });
 
@@ -36,6 +37,10 @@ class GpsReadiness {
   final int minFixes;
   final double maxAccuracyM;
   final double maxSpreadM;
+
+  /// Still sliding one way: how far the end of the window may be from its
+  /// beginning. Phones claim 3 m while creeping 6 m in 10 s.
+  final double maxSlideM;
 
   /// How much history to keep (written to the GPS log at Record).
   final Duration keep;
@@ -82,6 +87,17 @@ class GpsReadiness {
     for (final p in win) {
       spread = math.max(spread, distanceMeters(cLat, cLon, p.lat, p.lon));
     }
-    return spread <= maxSpreadM ? GpsSignal.ready : GpsSignal.settling;
+    if (spread > maxSpreadM) return GpsSignal.settling;
+    final third = win.length ~/ 3;
+    final (aLat, aLon) = _centre(win.take(third));
+    final (bLat, bLon) = _centre(win.skip(win.length - third));
+    return distanceMeters(aLat, aLon, bLat, bLon) <= maxSlideM
+        ? GpsSignal.ready
+        : GpsSignal.settling;
   }
+
+  static (double, double) _centre(Iterable<TrackPoint> ps) => (
+        ps.map((p) => p.lat).reduce((a, b) => a + b) / ps.length,
+        ps.map((p) => p.lon).reduce((a, b) => a + b) / ps.length,
+      );
 }

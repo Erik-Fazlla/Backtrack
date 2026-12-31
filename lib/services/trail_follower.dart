@@ -5,9 +5,11 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
+import '../core/facing.dart';
 import '../core/geo.dart';
 import '../core/kalman.dart';
 import '../core/point_filter.dart';
+import '../core/steps_back.dart';
 import '../core/trail_alarm.dart';
 import '../core/trail_guide.dart';
 import 'guide_alerts.dart';
@@ -25,6 +27,7 @@ class TrailFollower extends ChangeNotifier {
     this.alerts,
     this.logDir,
     this.inFront,
+    this.phoneDirection,
     DateTime Function()? now,
   }) : _now = now ?? DateTime.now {
     alerts?.onNoticed = noticed;
@@ -42,6 +45,9 @@ class TrailFollower extends ChangeNotifier {
 
   /// Is the app open on the screen? Then one alarm is enough: you see it.
   final bool Function()? inFront;
+
+  /// What the compass says, for the log.
+  final Map<Object?, Object?>? Function()? phoneDirection;
 
   /// Where the way back is logged (phone only), to check warnings afterwards.
   final Directory? logDir;
@@ -67,6 +73,8 @@ class TrailFollower extends ChangeNotifier {
   TrailAlarm _alarm = TrailAlarm();
   PointFilter _filter = PointFilter();
   PositionSmoother _smoother = PositionSmoother();
+  WalkingDirection _walking = WalkingDirection();
+  final _steps = StepsBack();
   StreamSubscription<TrackPoint>? _sub;
   Timer? _watch;
   int _session = 0;
@@ -102,6 +110,23 @@ class TrailFollower extends ChangeNotifier {
   TrailPosition? get pos => _pos;
   bool get offTrail => _alarm.offTrail && _pos != null && !_arrived;
   bool get wrongWay => _alarm.wrongWay && !_arrived;
+  /// Where the arrow points, or null (no position yet).
+  TrackPoint? get aim {
+    final me = _me, pos = _pos, guide = _guide;
+    if (me == null || pos == null || guide == null) return null;
+    return goingBackSteps
+        ? _steps.aim(me)
+        : guide.aimPoint(pos, towardStart: _towardStart);
+  }
+
+  /// Off the trail and led back the way you came.
+  bool get goingBackSteps => _steps.steps.length > 1;
+  List<TrackPoint> get stepsBack =>
+      goingBackSteps ? [..._steps.steps, _me!] : const [];
+
+  /// The direction you walk in, from the GPS; null when not walking.
+  double? get walkingDeg => _walking.at(_me?.time ?? _now());
+
   double? get remainingM {
     final p = _pos;
     return p == null ? null : _guide?.remainingM(p, towardStart: _towardStart);
@@ -138,6 +163,8 @@ class TrailFollower extends ChangeNotifier {
     _alarm = TrailAlarm();
     _filter = PointFilter();
     _smoother = PositionSmoother();
+    _walking = WalkingDirection();
+    _steps.clear();
     _me = null;
     _pos = null;
     _startPos = alongM == null ? null : _guide!.at(alongM);
@@ -232,10 +259,16 @@ class TrailFollower extends ChangeNotifier {
     final pos = guide.locate(me, near: _pos ?? _startPos);
     _me = me;
     _pos = pos;
+    _walking.add(raw);
+    pos.offTrailM <= TrailAlarm.clearM
+        ? _steps.onTrail(guide.pointAtAlong(pos.alongM))
+        : _steps.offTrail(me, pos.offTrailM);
     _from ??= me;
     _farthest = math.max(_farthest, distanceBetween(_from!, me));
     final remaining = guide.remainingM(pos, towardStart: _towardStart);
-    _write({...raw.toJson(), 'off': _round(pos.offTrailM), 'left': _round(remaining)});
+    _write({...raw.toJson(), 'off': _round(pos.offTrailM), 'left': _round(remaining),
+      ..._logDirection(me),
+    });
 
     final goal = _towardStart ? _trail.first : _trail.last;
     if (distanceBetween(me, goal) < 15 &&
@@ -421,7 +454,7 @@ class TrailFollower extends ChangeNotifier {
     String? toward;
     if (pos != null && me != null) {
       away = pos.offTrailM;
-      toward = compassPoint(bearingDeg(me, _guide!.pointAtAlong(pos.alongM)));
+      toward = compassPoint(bearingDeg(me, aim!));
     }
     unawaited(_safely(() => alerts?.tell(
           s,
@@ -441,6 +474,22 @@ class TrailFollower extends ChangeNotifier {
       debugPrint('[guide] alert failed: $e');
       _write({'alertError': '$e'});
     }
+  }
+
+  Map<String, Object?> _logDirection(TrackPoint me) {
+    final to = aim;
+    return {
+      if (to != null) 'aim': _round(bearingDeg(me, to)),
+      if (goingBackSteps) 'steps': _round(_steps.lengthM),
+      'walk': ?walkingDeg?.roundToDouble(),
+      if (phoneDirection?.call() case final d?)
+        'dir': {
+          for (final e in d.entries)
+            '${e.key}': e.value is double
+                ? ((e.value! as double) * 100).round() / 100
+                : e.value,
+        },
+    };
   }
 
   static double _round(double v) => (v * 10).round() / 10;

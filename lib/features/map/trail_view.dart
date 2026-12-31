@@ -178,6 +178,7 @@ class TrailView extends StatefulWidget {
     this.live = false,
     this.me,
     this.showAccuracy = false,
+    this.stepsBack = const [],
     this.heading,
     this.startPin = TrailPin.flag,
     this.endPin,
@@ -200,6 +201,9 @@ class TrailView extends StatefulWidget {
   final bool live;
   final TrackPoint? me;
   final bool showAccuracy;
+
+  /// Dashed line: the way back to the trail, as you came.
+  final List<TrackPoint> stepsBack;
   final HeadingService? heading;
   final TrailPin startPin;
   final TrailPin? endPin;
@@ -234,7 +238,7 @@ class TrailView extends StatefulWidget {
 
 class _TrailViewState extends State<TrailView> {
   static const _trail = 'trail', _tail = 'tail', _pins = 'pins', _me = 'me';
-  static const _accuracy = 'accuracy';
+  static const _accuracy = 'accuracy', _steps = 'steps';
   static const _empty = {
     'type': 'FeatureCollection',
     'features': <Map<String, dynamic>>[],
@@ -320,7 +324,7 @@ class _TrailViewState extends State<TrailView> {
     final ratio = MediaQuery.devicePixelRatioOf(context);
     _ready = false;
     await _quiet<void>(() async {
-      for (final s in [_accuracy, _trail, _tail, _pins, _me]) {
+      for (final s in [_accuracy, _trail, _tail, _steps, _pins, _me]) {
         await map.addGeoJsonSource(s, _empty);
       }
       final me = _hex(TrailView.meColor);
@@ -346,6 +350,15 @@ class _TrailViewState extends State<TrailView> {
               enableInteraction: false);
         }
       }
+      await map.addLineLayer(
+          _steps,
+          'steps-line',
+          LineLayerProperties(
+            lineColor: me,
+            lineWidth: 4,
+            lineDasharray: [1, 1.5],
+          ),
+          enableInteraction: false);
       for (final p in TrailPin.values) {
         if (p.icon case final icon?) {
           await map.addImage('pin-${p.name}', await _iconImage(icon, ratio),
@@ -508,6 +521,14 @@ class _TrailViewState extends State<TrailView> {
         () => featureCollection([
               if (pts.isNotEmpty) _pin(pts.first, w.startPin),
               if (last != null) _pin(last, end!),
+            ]));
+
+    final steps = w.stepsBack;
+    await put(
+        _steps,
+        (steps.length, steps.lastOrNull),
+        () => featureCollection([
+              if (steps.length > 1) lineFeature(steps),
             ]));
 
     final sure = w.showAccuracy ? me : null;

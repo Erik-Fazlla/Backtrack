@@ -98,6 +98,7 @@ class LocationService {
         altitudeM: pos.hasAltitude ? pos.altitude : null,
         speedMps: pos.speed,
         headingDeg: pos.heading,
+        headingErrorDeg: pos.headingAccuracy > 0 ? pos.headingAccuracy : null,
         time: pos.timestamp.toUtc(),
       ),
     );

@@ -152,12 +152,18 @@ class TrailGuide {
     );
   }
 
-  /// Where the guidance arrow should point: [aheadM] further along the
+  /// Where the guidance arrow should point: up to [aheadM] further along the
   /// trail toward the start or the end — follow the path you came by
-  /// rather than a straight line through unknown terrain.
+  /// rather than a straight line through unknown terrain. The further you are
+  /// from the trail, the more it points straight back at it: "further along"
+  /// while 46 m off sent the arrow 35 degrees past it (2026-12-31).
   TrackPoint aimPoint(TrailPosition pos,
           {required bool towardStart, double aheadM = 30}) =>
-      pointAtAlong(towardStart ? pos.alongM - aheadM : pos.alongM + aheadM);
+      switch (aheadM * (1 - pos.offTrailM / _straightBackM).clamp(0.0, 1.0)) {
+        final m =>
+          pointAtAlong(towardStart ? pos.alongM - m : pos.alongM + m),
+      };
+  static const _straightBackM = 20.0;
 
   /// Distance still to walk along the trail to the start or the end.
   double remainingM(TrailPosition pos, {required bool towardStart}) =>

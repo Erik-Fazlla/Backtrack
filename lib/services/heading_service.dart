@@ -1,22 +1,30 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter_compass/flutter_compass.dart';
+import 'package:flutter/services.dart';
 
 import '../core/angles.dart';
 
-/// Which way the top of the phone points (compass sensor), smoothed.
+/// Which way the phone points, in degrees from true north, smoothed
+/// (PhoneDirection.kt).
 /// Works standing still and without GPS. On only while the app is open.
 class HeadingService extends ChangeNotifier {
-  HeadingService({Stream<(double?, double?)> Function()? source})
-      : _source = source ?? _defaultSource;
+  HeadingService({this._source});
+
+  static const _channel = EventChannel('backtrack/direction');
 
   /// (heading, accuracy) in degrees.
-  final Stream<(double?, double?)> Function() _source;
+  final Stream<(double?, double?)> Function()? _source;
 
-  static Stream<(double?, double?)> _defaultSource() =>
-      (FlutterCompass.events ?? const Stream<CompassEvent>.empty())
-          .map((e) => (e.heading, e.accuracy));
+  /// All the phone said last, for the log.
+  Map<Object?, Object?>? get raw => _sub == null ? null : _raw;
+  Map<Object?, Object?>? _raw;
+
+  Stream<(double?, double?)> _phone() =>
+      _channel.receiveBroadcastStream().map((e) {
+        final m = _raw = e as Map<Object?, Object?>;
+        return ((m['deg'] as num?)?.toDouble(), (m['err'] as num?)?.toDouble());
+      });
 
   StreamSubscription<(double?, double?)>? _sub;
   double? _heading;
@@ -26,22 +34,24 @@ class HeadingService extends ChangeNotifier {
   /// Degrees clockwise from north, or null (no compass / not started).
   double? get heading => _heading;
 
-  /// Reported error in degrees (rough on Android), or null.
+  /// How wrong it may be in degrees (rough), or null when unknown.
   double? get accuracyDeg => _accuracy;
 
   bool get running => _sub != null;
 
   void start() {
     if (_sub != null) return;
-    _sub = _source().listen((e) {
+    _sub = (_source ?? _phone)().listen((e) {
       final (h, acc) = e;
       if (h == null) return;
       _heading = smoothAngle(_heading, h, 0.25);
+      // Redraw when the arrow has to appear, go or change its word.
+      final other = (acc ?? 0) != (_accuracy ?? 0);
       _accuracy = acc;
       // Redraw only for visible changes (sensor fires ~20-60x a second).
       var d = (_heading! - _lastNotified).abs() % 360;
       if (d > 180) d = 360 - d;
-      if (d >= 1.5) {
+      if (d >= 1.5 || other) {
         _lastNotified = _heading!;
         notifyListeners();
       }
@@ -51,6 +61,8 @@ class HeadingService extends ChangeNotifier {
   void stop() {
     _sub?.cancel();
     _sub = null;
+    _heading = null;
+    _accuracy = null;
   }
 
   @override

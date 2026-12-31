@@ -192,4 +192,40 @@ void main() {
     expect(rec2.points.length, 1);
     rec2.dispose();
   });
+
+  test('the start follows the settling GPS until you walk off', () async {
+    final dir = Directory.systemTemp.createTempSync('bt_start');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final gps = StreamController<TrackPoint>.broadcast(sync: true);
+    final rec =
+        Recorder(store: TrackStore(dir), positions: () => gps.stream);
+    TrackPoint at(int s, double north, double speed) => TrackPoint(
+        lat: 38 + north / 111195,
+        lon: 23,
+        accuracyM: 3,
+        speedMps: speed,
+        time: DateTime.utc(2026).add(Duration(seconds: s)));
+    await rec.start(gpsReady: true);
+    for (var s = 0; s <= 12; s++) {
+      gps.add(at(s, s * 0.6, 0)); // standing, position creeps 7 m
+    }
+    expect(rec.points.length, 1);
+    double north(TrackPoint p) => (p.lat - 38) * 111195;
+    expect(north(rec.points.first), greaterThan(5.5));
+    for (var s = 13; s <= 30; s++) {
+      gps.add(at(s, 7 + (s - 12) * 1.3, 1.3));
+    }
+    final start = rec.points.first;
+    expect(rec.points.length, greaterThan(3));
+    for (var s = 31; s <= 40; s++) {
+      gps.add(at(s, 25, 0)); // a stop later on moves nothing
+    }
+    expect(rec.points.first, same(start));
+    await rec.idle();
+    final stored = (await TrackStore(dir).loadLatest())!.points;
+    expect(stored.length, rec.points.length);
+    expect(stored.first.lat, start.lat);
+    await rec.stop();
+    await gps.close();
+  });
 }

@@ -63,10 +63,12 @@ Future<void> main() async {
   final last = recorder.points.isEmpty ? null : recorder.points.last;
   maps.useFor(last?.lat, last?.lon);
   late final GpsMonitor gps;
+  final heading = HeadingService();
   final follower = TrailFollower(
     positions: location.positions,
     releaseGps: () => gps.stop(),
     alerts: PhoneGuideAlerts(),
+    phoneDirection: () => heading.raw,
     inFront: () =>
         WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
     logDir: Directory('${base.path}/sessions'),
@@ -85,7 +87,7 @@ Future<void> main() async {
     maps: maps,
     gps: gps,
     follower: follower,
-    heading: HeadingService(),
+    heading: heading,
   );
   runApp(BacktrackApp(services: services));
   await services.resumeGuiding();

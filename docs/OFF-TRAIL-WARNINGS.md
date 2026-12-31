@@ -54,6 +54,35 @@ with 1.5 s of it, so you hear whether the alarm volume is up.
 - A trail that passes the same place twice: you stay on the part you were on
   until another part is 10 m closer.
 
+## The arrow, and which way you face
+
+Code: `lib/core/steps_back.dart`, `trail_guide.dart` (`aimPoint`),
+`lib/core/facing.dart`, `PhoneDirection.kt`.
+
+- **On the trail** it points up to 30 m further along it.
+- **Off the trail** (more than 15 m) it leads back the way you came, shown as a
+  dashed line: that ground is known to be walkable. 8 m closer by another road,
+  or a detour of over 150 m and three times the straight line, and it points
+  straight at the line instead. The banner says which of the two it is.
+- Until 0.5.2 it always aimed 30 m further along the trail. On the walk of
+  2026-12-31 that was a median of about 45 degrees away from the roads walked;
+  `test/real_arrow_test.dart` measures both.
+- **Facing** is true north: the sensor's magnetic north plus the difference at
+  this place. The magnetic field is compared with the one expected here (35 %
+  strength, 20 degrees dip); if it is bent, the compass is not trusted. Then the
+  direction you walk in is used, and when standing still there is no arrow but a
+  hint. No confident arrow the wrong way.
+- Logged with every position: aim, compass, its error, Google's own estimate.
+
+## The position
+
+- The start keeps following the GPS until you walk off: phones claim 3 m while
+  they still creep 5 to 7 m. "GPS ready" also needs the creeping to stop.
+- While walking, the GPS chip's own speed and direction carry the position
+  forward between readings.
+- The blue circle is the phone's own error estimate; one reading in three lies
+  outside it.
+
 ## Checked on real walks
 
 Every recorded walk replayed backwards gives no warning. Different walks on the

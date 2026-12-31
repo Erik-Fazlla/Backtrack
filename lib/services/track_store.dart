@@ -73,6 +73,14 @@ class TrackStore {
         mode: FileMode.append, flush: true);
   }
 
+  /// A better reading of the start, taken before walking off.
+  Future<void> appendStart(TrackPoint p) async {
+    final f = _current;
+    if (f == null) return;
+    await f.writeAsString('${jsonEncode({'start': p.toJson()})}\n',
+        mode: FileMode.append, flush: true);
+  }
+
   /// Turned round ([back]) or off to a new destination.
   Future<void> appendTurn({required bool back}) async {
     final f = _current;
@@ -111,6 +119,8 @@ class TrackStore {
         final j = jsonDecode(line) as Map<String, Object?>;
         if (j['end'] == true) {
           finished = true;
+        } else if (j['start'] case final Map<String, Object?> s) {
+          if (points.length == 1) points[0] = TrackPoint.fromJson(s);
         } else if (j['back'] case final bool back) {
           legs = turn(legs, back: back, count: points.length);
         } else {

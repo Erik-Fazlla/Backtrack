@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../app_services.dart';
+import '../../core/facing.dart';
 import '../../core/geo.dart';
 import '../../core/route.dart';
 import '../../core/trail_guide.dart';
@@ -191,8 +192,8 @@ class _FollowScreenState extends State<FollowScreen> {
     if (!_mine || !_f.active) return null;
     if (_f.gpsLost) return 'No GPS signal. No warnings until it is back.';
     if (_offTrail) {
-      return 'Off trail: ${_f.pos!.offTrailM.toStringAsFixed(0)} m '
-          'away. Follow the arrow back to the line.';
+      return 'Off trail: ${_f.pos!.offTrailM.toStringAsFixed(0)} m away. '
+          '${_f.goingBackSteps ? 'Go back the way you came: follow the arrow.' : 'The arrow points straight at the line: go round anything in the way.'}';
     }
     if (_f.wrongWay) {
       return 'Wrong way: you are walking away from the '
@@ -210,7 +211,12 @@ class _FollowScreenState extends State<FollowScreen> {
     towardStart: _mine ? _f.towardStart : widget.towardStart,
     arrived: _mine && _f.arrived,
     active: _f.active,
-    compassDeg: widget.services.heading?.heading,
+    aim: _mine ? _f.aim : null,
+    facing: facing(
+      compassDeg: widget.services.heading?.heading,
+      compassErrorDeg: widget.services.heading?.accuracyDeg,
+      walkingDeg: _f.walkingDeg,
+    ),
     onFlip: (v) =>
         _f.active ? _f.setTowardStart(v) : _start(towardStart: v),
     onStop: _stop,
@@ -325,6 +331,8 @@ class _FollowScreenState extends State<FollowScreen> {
               maxZoom: 17,
             ),
             me: _mine ? _f.me : null,
+            showAccuracy: true,
+            stepsBack: _mine ? _f.stepsBack : const [],
             heading: widget.services.heading,
             endPin: TrailPin.finish,
             endAt: _shown.lastOrNull,
@@ -398,7 +406,8 @@ class _GuidancePanel extends StatelessWidget {
     required this.wasHome,
     required this.services,
     this.problem,
-    this.compassDeg,
+    required this.aim,
+    required this.facing,
   });
 
   /// Leading home the recording that is running / that has just ended.
@@ -412,7 +421,8 @@ class _GuidancePanel extends StatelessWidget {
   final bool active;
 
   /// Where the top of the phone points (compass), if available.
-  final double? compassDeg;
+  final TrackPoint? aim;
+  final ({double deg, FacingFrom from})? facing;
 
   final TrailGuide? guide;
   final TrackPoint? me;
@@ -458,13 +468,10 @@ class _GuidancePanel extends StatelessWidget {
         ),
       );
     } else {
-      final aim = guide.aimPoint(pos, towardStart: towardStart);
-      final bearing = bearingDeg(me, aim);
-      final moving = (me.speedMps ?? 0) >= 0.5 && me.headingDeg != null;
-      // Best: compass = where you face, works standing still. Else GPS
-      // walking direction. Else plain compass bearing (north up).
-      final facing = compassDeg ?? (moving ? me.headingDeg : null);
-      final angle = facing != null ? relativeAngle(bearing, facing) : bearing;
+      final to = facing, aim = this.aim;
+      final angle = to == null || aim == null
+          ? null
+          : relativeAngle(bearingDeg(me, aim), to.deg);
       final remaining = guide.remainingM(pos, towardStart: towardStart);
       final target = towardStart ? guide.trail.first : guide.trail.last;
       final straight = distanceBetween(me, target);
@@ -473,15 +480,24 @@ class _GuidancePanel extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
         child: Row(
           children: [
-            Transform.rotate(
-              angle: angle * math.pi / 180,
-              child: const Icon(
-                Icons.navigation,
-                key: Key('guide_arrow'),
+            if (angle == null)
+              Icon(
+                Icons.explore_off,
+                key: const Key('no_direction'),
                 size: 64,
-                color: Color(0xFF1E6FE8),
+                color: Theme.of(context).colorScheme.outline,
+              )
+            else
+              Transform.rotate(
+                angle: angle * math.pi / 180,
+                child: Icon(
+                  Icons.navigation,
+                  key: const Key('guide_arrow'),
+                  size: 64,
+                  color: const Color(0xFF1E6FE8).withValues(
+                      alpha: to!.from == FacingFrom.roughCompass ? 0.45 : 1),
+                ),
               ),
-            ),
             const SizedBox(width: 16),
             Expanded(
               child: Column(
@@ -494,11 +510,15 @@ class _GuidancePanel extends StatelessWidget {
                   ),
                   Text(
                     '${formatDistance(straight)} straight line · '
-                    '${compassDeg != null
-                        ? 'arrow = turn this way'
-                        : moving
-                        ? 'arrow = your walking direction'
-                        : 'arrow = compass, north up'}',
+                    '${switch (to?.from) {
+                      FacingFrom.compass => 'arrow = turn this way',
+                      FacingFrom.walking =>
+                        'compass disturbed, arrow = from the way you walk',
+                      FacingFrom.roughCompass =>
+                        'arrow is rough: move the phone in a figure 8',
+                      null =>
+                        'compass disturbed: walk a few steps, away from metal',
+                    }}',
                     style: t.bodySmall,
                   ),
                   const SizedBox(height: 8),

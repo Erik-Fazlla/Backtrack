@@ -252,6 +252,17 @@ class Recorder extends ChangeNotifier {
       final last = _points.isEmpty ? null : _points.last;
       // 2. standing still: GPS drifts but Doppler speed is ~0 -> freeze
       if (last != null && !_moving) {
+        // The first readings still slide into place: until you walk off, the
+        // start follows them. This is the spot you want to come back to.
+        if (_points.length == 1) {
+          final s = _smoother.update(p);
+          _latest = s;
+          _lastGood = s;
+          if (distanceBetween(last, s) >= _startStepM) {
+            _points[0] = s;
+            _writes = _writes.then((_) => store.appendStart(s));
+          }
+        }
         notifyListeners();
         return;
       }
@@ -269,6 +280,8 @@ class Recorder extends ChangeNotifier {
     }
     notifyListeners();
   }
+
+  static const _startStepM = 0.5;
 
   /// Latest smoothed position that passed the filters, saved or not.
   TrackPoint? _lastGood;

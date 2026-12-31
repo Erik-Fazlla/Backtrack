@@ -106,6 +106,15 @@ Map<String, dynamic> pointFeature(
       'geometry': {'type': 'Point', 'coordinates': lonLat(p)},
     };
 
+Map<String, dynamic> lineFeature(List<TrackPoint> points) => {
+      'type': 'Feature',
+      'properties': <String, dynamic>{},
+      'geometry': {
+        'type': 'LineString',
+        'coordinates': [for (final p in points) lonLat(p)],
+      },
+    };
+
 /// Circle of [p]'s GPS accuracy, in real metres.
 Map<String, dynamic> accuracyGeoJson(TrackPoint? p) {
   if (p == null || !p.accuracyM.isFinite || p.accuracyM <= 0) {

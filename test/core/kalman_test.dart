@@ -65,4 +65,25 @@ void main() {
     expect(s.altitudeM, 99);
     expect(s.time, raw.time);
   });
+
+  test('poor reception while walking: the phone speed keeps it from lagging',
+      () {
+    double error({required bool speed}) {
+      final k = PositionSmoother();
+      TrackPoint? s;
+      for (var i = 0; i <= 60; i++) {
+        s = k.update(TrackPoint(
+            lat: 37.98,
+            lon: 23.73 + i * 1.4 / 87700,
+            accuracyM: 20,
+            speedMps: speed ? 1.4 : 0,
+            headingDeg: speed ? 90 : 0,
+            time: DateTime.utc(2026).add(Duration(seconds: i))));
+      }
+      return distanceMeters(s!.lat, s.lon, 37.98, 23.73 + 60 * 1.4 / 87700);
+    }
+
+    expect(error(speed: false), greaterThan(5));
+    expect(error(speed: true), lessThan(1));
+  });
 }

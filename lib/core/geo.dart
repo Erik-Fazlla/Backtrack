@@ -12,6 +12,7 @@ class TrackPoint {
     this.altitudeM,
     this.speedMps,
     this.headingDeg,
+    this.headingErrorDeg,
   });
 
   final double lat;
@@ -25,6 +26,9 @@ class TrackPoint {
 
   /// Direction of travel from the GPS chip, degrees clockwise from north.
   final double? headingDeg;
+
+  /// How wrong [headingDeg] may be (68 %), when the phone says so.
+  final double? headingErrorDeg;
   final DateTime time;
 
   TrackPoint withAltitude(double altitudeM) => TrackPoint(
@@ -35,6 +39,7 @@ class TrackPoint {
         altitudeM: altitudeM,
         speedMps: speedMps,
         headingDeg: headingDeg,
+        headingErrorDeg: headingErrorDeg,
       );
 
   Map<String, Object?> toJson() => {
@@ -44,6 +49,7 @@ class TrackPoint {
         'alt': altitudeM,
         if (speedMps != null) 'spd': speedMps,
         if (headingDeg != null) 'hdg': headingDeg,
+        if (headingErrorDeg != null) 'hdgErr': headingErrorDeg,
         't': time.toUtc().millisecondsSinceEpoch,
       };
 
@@ -54,6 +60,7 @@ class TrackPoint {
         altitudeM: (j['alt'] as num?)?.toDouble(),
         speedMps: (j['spd'] as num?)?.toDouble(),
         headingDeg: (j['hdg'] as num?)?.toDouble(),
+        headingErrorDeg: (j['hdgErr'] as num?)?.toDouble(),
         time: DateTime.fromMillisecondsSinceEpoch(j['t'] as int, isUtc: true),
       );
 }
