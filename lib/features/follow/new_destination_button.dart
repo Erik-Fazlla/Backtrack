@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../app_services.dart';
+import '../map/trail_view.dart';
+import '../record/walk_state.dart';
 
 /// On the way back: go somewhere else first. The same journey goes on.
 class NewDestinationButton extends StatelessWidget {
@@ -17,21 +19,9 @@ class NewDestinationButton extends StatelessWidget {
   final bool leave;
 
   Future<void> _go(BuildContext context) async {
-    final say = ScaffoldMessenger.of(context);
     final nav = Navigator.of(context);
     await services.newDestination();
     if (leave && nav.mounted) nav.popUntil((r) => r.isFirst);
-    say
-      ..clearSnackBars()
-      ..showSnackBar(
-        const SnackBar(
-          duration: Duration(seconds: 6),
-          content: Text(
-            'Still recording. Off-trail warnings are off until you press '
-            'Take me back.',
-          ),
-        ),
-      );
   }
 
   @override
@@ -41,8 +31,13 @@ class NewDestinationButton extends StatelessWidget {
       key: const Key('new_destination'),
       onPressed: () => _go(context),
       icon: const Icon(Icons.alt_route),
-      label: const Text('New destination'),
+      label: height > 50
+          ? const TwoLines('New destination', 'Warnings stop')
+          : const Text('New destination'),
+      // Blue like the way out on the map.
       style: FilledButton.styleFrom(
+        backgroundColor: TrailView.outColor,
+        foregroundColor: Colors.white,
         padding: const EdgeInsets.symmetric(horizontal: 12),
         textStyle: TextStyle(
           fontSize: height > 50 ? 17 : 15,
@@ -59,7 +54,8 @@ Future<bool> confirmStopAll(BuildContext context) async =>
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('Stop guiding and recording?'),
-        content: const Text('You can save the journey, or go on with it later.'),
+        content: const Text('You are not back yet. After Stop nothing is '
+            'recorded and nothing warns you. At the start it stops by itself.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(c, false),

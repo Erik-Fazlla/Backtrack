@@ -122,7 +122,7 @@ void main() {
     await t.pump();
     await t.pump(const Duration(seconds: 1));
     expectApart(t, {
-      'note about the buzz': find.textContaining('That buzz means'),
+      'note about the buzz': find.byKey(const Key('warnings_on')),
       'direction': find.byType(SegmentedButton<bool>),
       'stop': find.byKey(const Key('stop_guiding')),
     });
@@ -202,7 +202,7 @@ void main() {
       await t.tap(fresh);
       await settle();
       expect(find.byType(FollowScreen), findsNothing);
-      expect(find.textContaining('Still recording'), findsOneWidget);
+      expect(find.text('Recording · warnings off'), findsOneWidget);
       expect((rec.state, s.follower.active), (RecState.recording, false));
       walk(100, 0, 100, 150);
       await t.pump(const Duration(seconds: 7));

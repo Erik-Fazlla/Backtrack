@@ -17,6 +17,7 @@ import '../map/map_compass.dart';
 import '../map/map_geometry.dart';
 import '../map/report_height.dart';
 import '../map/trail_view.dart';
+import '../record/walk_state.dart';
 import 'new_destination_button.dart';
 
 /// Follow a trail back to its start (or on to its end): your live position
@@ -110,19 +111,6 @@ class _FollowScreenState extends State<FollowScreen> {
       towardStart: towardStart ?? widget.towardStart,
       alongM: fresh ? widget.alongM : null,
     );
-    if (fresh && mounted && _f.active) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          // Above the panel: never over the arrow or Stop.
-          margin: EdgeInsets.fromLTRB(12, 0, 12, _panelHeight + 24),
-          content: const Text(
-            'That buzz means you left the trail. It also works with the '
-            'phone locked.',
-          ),
-        ),
-      );
-    }
   }
 
   void _moved() {
@@ -235,6 +223,10 @@ class _FollowScreenState extends State<FollowScreen> {
     home: _home,
     wasHome: _wasHome,
     services: widget.services,
+    warned: _banner != null,
+    line: _line.$1,
+    legs: _line.$2,
+    stepsBack: _mine && _f.stepsBack.isNotEmpty,
   );
 
   Widget _layout(BuildContext context) {
@@ -428,7 +420,19 @@ class _GuidancePanel extends StatelessWidget {
     required this.aim,
     required this.facing,
     required this.gpsLost,
+    required this.warned,
+    required this.line,
+    required this.legs,
+    required this.stepsBack,
   });
+
+  /// A warning is on the map already.
+  final bool warned;
+
+  /// What is drawn on the map.
+  final List<TrackPoint> line;
+  final List<RouteLeg> legs;
+  final bool stepsBack;
 
   /// Leading home the recording that is running / that has just ended.
   final bool home, wasHome;
@@ -566,6 +570,27 @@ class _GuidancePanel extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           body,
+          LineKey(points: line, legs: legs, stepsBack: stepsBack),
+          if (active && !gpsLost && !warned)
+            Padding(
+              key: const Key('warnings_on'),
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Icon(Icons.notifications_active,
+                      size: 18, color: WalkState.on),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      'Warnings on: it rings if you leave the trail, also '
+                      'with the phone locked.',
+                      style: t.bodySmall,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
             child: Row(

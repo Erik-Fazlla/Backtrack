@@ -72,8 +72,8 @@ void main() {
       await rec.idle();
     });
     await tester.pump();
-    expect(find.text('111 m'), findsWidgets); // distance + max gap
-    expect(find.text('2'), findsOneWidget); // points
+    expect(find.text('111 m'), findsWidgets); // distance
+    expect(rec.points, hasLength(2));
 
     // --- stop -----------------------------------------------------------
     await tester.tap(find.byKey(const Key('stop')));

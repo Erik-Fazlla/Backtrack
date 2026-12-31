@@ -24,6 +24,8 @@ import '../../services/recorder.dart';
 import '../map/report_height.dart';
 import '../map/trail_view.dart';
 import 'trail_map.dart';
+import 'how_it_works.dart';
+import 'walk_state.dart';
 
 /// M0 screen: one big button, live trail on a grid, test stats.
 class RecordScreen extends StatefulWidget {
@@ -68,6 +70,13 @@ class _RecordScreenState extends State<RecordScreen> {
       if (rec.state == RecState.recording) setState(() {});
     });
     _checkBattery();
+    if (widget.settings?.firstRun ?? false) {
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) return;
+        await showHowItWorks(context);
+        await widget.settings?.setHowSeen();
+      });
+    }
   }
 
   Future<void> _checkBattery() async {
@@ -362,8 +371,11 @@ class _RecordScreenState extends State<RecordScreen> {
         title: const Text('Stop recording?'),
         content: Text(
           rec.goingBack
-              ? 'Guiding stops too. You can save the journey, or go on with it later.'
-              : 'You can go on later with Take me back or Continue.',
+              ? 'You are not back yet. After Stop nothing is recorded and '
+                    'nothing warns you. At the start it stops by itself.'
+              : 'Just resting? Keep recording: standing still adds nothing to '
+                    'the trail. After Stop nothing is recorded until you press '
+                    'Take me back or Go further.',
         ),
         actions: [
           TextButton(
@@ -555,12 +567,12 @@ class _RecordScreenState extends State<RecordScreen> {
       key: const Key('take_me_back'),
       onPressed: _takeMeBack,
       icon: const Icon(Icons.u_turn_left),
-      label: const Text('Take me back'),
-      style: FilledButton.styleFrom(
-        backgroundColor: const Color(0xFF1E6FE8),
-        foregroundColor: Colors.white,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        textStyle: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+      label: height < 56
+          ? const Text('Take me back')
+          : const TwoLines('Take me back', 'With warnings'),
+      // Green like the way back on the map.
+      style: _bigStyle.copyWith(
+        backgroundColor: const WidgetStatePropertyAll(WalkState.on),
       ),
     ),
   );
@@ -607,28 +619,53 @@ class _RecordScreenState extends State<RecordScreen> {
   Widget _pausedActions() => Column(
     mainAxisSize: MainAxisSize.min,
     children: [
-      SizedBox(width: double.infinity, child: _takeMeBackButton()),
+      Row(
+        children: [
+          Expanded(child: _takeMeBackButton(height: 64)),
+          const SizedBox(width: 8),
+          Expanded(
+            child: SizedBox(
+              height: 64,
+              child: FilledButton.icon(
+                key: const Key('continue_recording'),
+                onPressed: () => _once(() async => _resume(back: false)),
+                icon: const Icon(Icons.arrow_upward),
+                label: const TwoLines('Go further', 'No warnings'),
+                style: _bigStyle,
+              ),
+            ),
+          ),
+        ],
+      ),
       const SizedBox(height: 8),
       Row(
         children: [
-          _small(
-            const Key('continue_recording'),
-            Icons.play_arrow,
-            'Continue',
-            () => _once(() async => _resume(back: false)),
-            flex: 4,
-          ),
-          const SizedBox(width: 8),
           _saveButton(),
           const SizedBox(width: 8),
-          _small(const Key('record'), Icons.add, 'New', _start),
+          _small(const Key('record'), Icons.add, 'New journey', _start),
         ],
       ),
     ],
   );
 
+  static final _bigStyle = FilledButton.styleFrom(
+    backgroundColor: const Color(0xFF1E6FE8),
+    foregroundColor: Colors.white,
+    padding: const EdgeInsets.symmetric(horizontal: 12),
+    textStyle: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+  );
+
   /// What you can do now.
-  Widget _actions(BuildContext context) {
+  Widget _actions(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      LineKey(points: rec.points, legs: rec.legs),
+      if (widget.services case final svc?) WalkState(services: svc),
+      _buttons(context),
+    ],
+  );
+
+  Widget _buttons(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     if (_hasStoppedActions && rec.canResume) return _pausedActions();
     return Column(
@@ -739,6 +776,12 @@ class _RecordScreenState extends State<RecordScreen> {
         icon: const Icon(Icons.ios_share),
         onPressed: _shareLog,
       ),
+    IconButton(
+      key: const Key('how_it_works'),
+      tooltip: 'How it works',
+      icon: const Icon(Icons.help_outline),
+      onPressed: () => showHowItWorks(context),
+    ),
     if (widget.settings != null)
       IconButton(
         key: const Key('settings'),
@@ -774,16 +817,10 @@ class _RecordScreenState extends State<RecordScreen> {
                 child: _mapStack(context, full: false),
               ),
             ),
-            if (rec.state == RecState.recording && !rec.moving && !rec.settling)
-              Text(
-                'Standing still: trail paused',
-                style: Theme.of(context).textTheme.labelMedium,
-              ),
             _Stats(
               items: [
                 ('Distance', _km(rec.distanceM)),
                 ('Time', _duration()),
-                ('Points', '${pts.length}'),
                 (
                   'GPS ±',
                   rec.lastAccuracyM == null
@@ -794,7 +831,6 @@ class _RecordScreenState extends State<RecordScreen> {
                   _slopeLabel(),
                   alt == null ? '–' : '${alt.toStringAsFixed(0)} m',
                 ),
-                ('Max gap', _km(maxGap(pts))),
               ],
             ),
             if (rec.error != null)
@@ -941,18 +977,24 @@ class _Stats extends StatelessWidget {
         children: [
           for (final (label, value) in items)
             SizedBox(
-              width: (MediaQuery.sizeOf(context).width - 24) / 3,
+              width: (MediaQuery.sizeOf(context).width - 24) / items.length,
               child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  vertical: 6,
+                  horizontal: 4,
+                ),
                 child: Column(
                   children: [
-                    Text(
-                      value,
-                      style: t.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w700,
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        value,
+                        style: t.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
-                    Text(label, style: t.bodySmall),
+                    Text(label, style: t.bodySmall, maxLines: 1),
                   ],
                 ),
               ),

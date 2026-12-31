@@ -26,7 +26,18 @@ class AppSettings extends ChangeNotifier {
   bool _fullMap = false;
   bool get fullMap => _fullMap;
 
+  /// How it works was never shown on this phone. False until [load].
+  bool _howSeen = true;
+  bool get firstRun => !_howSeen;
+
+  Future<void> setHowSeen() async {
+    if (_howSeen) return;
+    _howSeen = true;
+    await _save();
+  }
+
   Future<void> load() async {
+    _howSeen = false;
     try {
       if (!await file.exists()) return;
       final j = jsonDecode(await file.readAsString()) as Map<String, Object?>;
@@ -37,6 +48,7 @@ class AppSettings extends ChangeNotifier {
       _snapToPaths = j['snapToPaths'] == true;
       _turnWithMe = j['turnWithMe'] == true;
       _fullMap = j['fullMap'] == true;
+      _howSeen = j['howSeen'] == true;
     } on FormatException {
       // corrupt file: keep defaults
     }
@@ -75,6 +87,7 @@ class AppSettings extends ChangeNotifier {
           'snapToPaths': _snapToPaths,
           'turnWithMe': _turnWithMe,
           'fullMap': _fullMap,
+          'howSeen': _howSeen,
         }),
         flush: true);
   }
