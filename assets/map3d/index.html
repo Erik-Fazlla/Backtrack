@@ -32,8 +32,8 @@ window.showJourney = async ({trail, lines, dark, mapMaxZoom, terrainMaxZoom, hei
   const line = id => ({id, type: 'line', source: 'trail', layout: {'line-cap': 'round', 'line-join': 'round'}});
   // Last: over the street names, which otherwise break up the line.
   layers.push(
-    {...line('trail-edge'), paint: {'line-color': '#fff', 'line-width': ['get', 'edge'], 'line-offset': ['get', 'offset']}},
-    {...line('trail'), filter: ['!', ['has', 'gap']], paint: {'line-color': ['get', 'color'], 'line-width': ['get', 'width'], 'line-offset': ['get', 'offset']}},
+    {...line('trail-edge'), paint: {'line-color': '#fff', 'line-width': ['get', 'edge']}},
+    {...line('trail'), filter: ['!', ['has', 'gap']], paint: {'line-color': ['get', 'color'], 'line-width': ['get', 'width']}},
     {id: 'trail-gap', type: 'line', source: 'trail', filter: ['has', 'gap'],
       paint: {'line-color': ['get', 'color'], 'line-width': ['get', 'width'], 'line-dasharray': [1.5, 1.5]}});
   layers.splice(firstRoad, 0, {

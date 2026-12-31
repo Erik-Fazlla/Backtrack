@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app_services.dart';
+import '../../core/drawn_once.dart';
 import '../../core/geo.dart';
 import '../../core/route.dart';
 import '../../services/recorder.dart';
@@ -121,9 +122,9 @@ class LineKey extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final kinds = [
-      if (hasWayBack(legs)) ...[
-        (TrailView.outColor, 'Going', false),
-        (TrailView.backColor, 'Returning', false),
+      if (hasWayBack(legs) && drawnOnce(points, legs).any((l) => l.back)) ...[
+        (TrailView.outColor, 'Your trail', false),
+        (TrailView.backColor, 'Different way back', false),
       ],
       if (points.any((p) => p.gap))
         (const Color(0xFF34495E), 'Not recorded', true),

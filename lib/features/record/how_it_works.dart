@@ -19,15 +19,15 @@ class _HowItWorks extends StatelessWidget {
       Icons.fiber_manual_record,
       Color(0xFFFF6B00),
       'Record',
-      'Press it where you start, then put the phone in your pocket. Your way '
-          'out is drawn in blue.',
+      'Press it where you start, then put the phone in your pocket. Your '
+          'trail is drawn in blue.',
     ),
     (
       Icons.u_turn_left,
       TrailView.backColor,
       'Take me back',
       'Press it when you turn round. It guides you to the start and warns you '
-          'if you leave the trail. Your way back is drawn in green.',
+          'if you leave the trail. Only a different way back is drawn, in green.',
     ),
     (
       Icons.alt_route,

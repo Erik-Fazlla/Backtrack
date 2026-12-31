@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
 import '../../core/angles.dart';
+import '../../core/drawn_once.dart';
 import '../../core/geo.dart';
 import '../../core/route.dart';
 import '../../services/app_settings.dart';
@@ -228,7 +229,7 @@ class TrailView extends StatefulWidget {
 
   static const meColor = Color(0xFF1E6FE8);
 
-  /// Journeys with a way back: blue going, green returning.
+  /// Journeys with a way back: blue, and green for new ways on the way back.
   static const outColor = Color(0xFF1E6FE8);
   static const backColor = Color(0xFF1FA84A);
 
@@ -354,7 +355,6 @@ class _TrailViewState extends State<TrailView> {
               LineLayerProperties(
                 lineColor: edge ? '#FFFFFF' : ['get', 'color'],
                 lineWidth: ['get', edge ? 'edge' : 'width'],
-                lineOffset: ['get', 'offset'],
                 lineCap: 'round',
                 lineJoin: 'round',
               ),
@@ -521,23 +521,23 @@ class _TrailViewState extends State<TrailView> {
     }
 
     final settled = w.live ? settledCount(pts.length) : pts.length;
+    final lines = drawnOnce(pts, w.legs);
+    final fixed = [for (final l in lines) ?_part(l, 0, settled)];
     await put(
         _trail,
         (
           w.live ? (settled, settled == 0 ? null : pts.first) : (pts, settled),
-          w.legs.length,
-          w.legs.last,
+          // Turning round takes back a little of what was drawn already.
+          Object.hashAll([
+            for (final l in fixed) ...[l.back, l.points.length, l.at.last],
+          ]),
           w.color,
         ),
-        () => routeGeoJson(pts.sublist(0, settled), w.legs,
-            out: _hex(w.color),
-            back: _hex(TrailView.backColor),
-            width: w.lineWidth,
-            twoWay: hasWayBack(w.legs)));
+        () => _lines(w, fixed, gapLines(pts.sublist(0, settled))));
     await put(
         _tail,
         w.live ? (pts.length, pts.firstOrNull, me, w.legs.last) : null,
-        () => _tailGeoJson(w, settled));
+        () => _tailGeoJson(w, lines, settled));
 
     final end = w.endPin;
     final last = end == null ? null : w.endAt ?? pts.lastOrNull;
@@ -570,23 +570,42 @@ class _TrailViewState extends State<TrailView> {
             ]));
   }
 
-  /// The growing end of the line, up to where you are.
-  static Map<String, dynamic> _tailGeoJson(TrailView w, int settled) {
+  /// The part of [l] that comes with points [from] up to [to].
+  static DrawnLine? _part(DrawnLine l, int from, int to) {
+    final a = l.at.indexWhere((i) => i >= from);
+    final b = l.at.lastIndexWhere((i) => i < to);
+    if (a < 0 || b <= a) return null;
+    return DrawnLine(l.points.sublist(a, b + 1), l.at.sublist(a, b + 1),
+        back: l.back);
+  }
+
+  static Map<String, dynamic> _lines(
+          TrailView w, List<DrawnLine> lines, List<List<TrackPoint>> gaps) =>
+      routeGeoJson(lines,
+          gaps: gaps,
+          out: _hex(w.color),
+          back: _hex(TrailView.backColor),
+          width: w.lineWidth);
+
+  /// The growing end of the line, up to where you are. Nothing grows while
+  /// you walk a way that is already drawn.
+  static Map<String, dynamic> _tailGeoJson(
+      TrailView w, List<DrawnLine> lines, int settled) {
     final pts = w.points, me = w.me;
     if (!w.live || pts.isEmpty) return featureCollection(const []);
     final from = math.max(0, settled - 1);
-    final tail = [...pts.skip(from), ?me];
-    final legs = <RouteLeg>[];
-    for (final l in w.legs) {
-      final start = math.max(0, l.start - from);
-      if (legs.isNotEmpty && legs.last.start == start) legs.removeLast();
-      legs.add(RouteLeg(start, back: l.back));
+    final growing = [for (final l in lines) ?_part(l, from, pts.length)];
+    if (me != null) {
+      final last = lines.lastOrNull;
+      if (pts.length == 1 || pts.last.gap) {
+        growing.add(DrawnLine([pts.last, me], const [0, 0],
+            back: w.legs.last.back));
+      } else if (last != null && identical(last.points.last, pts.last)) {
+        growing.add(
+            DrawnLine([pts.last, me], const [0, 0], back: last.back));
+      }
     }
-    return routeGeoJson(tail, legs,
-        out: _hex(w.color),
-        back: _hex(TrailView.backColor),
-        width: w.lineWidth,
-        twoWay: hasWayBack(w.legs));
+    return _lines(w, growing, gapLines(pts.sublist(from)));
   }
 
   static Map<String, dynamic> _pin(TrackPoint p, TrailPin pin) =>

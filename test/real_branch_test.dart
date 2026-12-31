@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:backtrack/core/geo.dart';
 import 'package:backtrack/core/route.dart';
+import 'package:backtrack/core/trail_guide.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'core/trail_alarm_test.dart' as alarm;
@@ -80,6 +81,10 @@ void main() {
         // Not over the first destination again.
         expect(trailDistance(home.line),
             lessThan(trailDistance(out) + trailDistance(second) + 30));
+
+        // Turned off from a side street: the way home is the trail, not that
+        // side street, so walking it back rightly warns.
+        if (TrailGuide(home.line).locate(half.last).offTrailM > 20) return;
 
         // Walked home on the real GPS of the second walk: no warnings.
         final homeRaw =

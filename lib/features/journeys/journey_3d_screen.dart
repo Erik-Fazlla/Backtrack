@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../app_services.dart';
+import '../../core/drawn_once.dart';
 import '../../core/route.dart';
 import '../../services/app_settings.dart';
 import '../../services/display_trail.dart';
@@ -127,12 +128,11 @@ class _Journey3dScreenState extends State<Journey3dScreen> {
             for (final p in pts) [p.lon, p.lat]
           ],
           'lines': routeGeoJson(
-            pts,
-            legs,
+            drawnOnce(pts, legs),
+            gaps: gapLines(pts),
             out: hex(hasWayBack(legs) ? TrailView.outColor : widget.color),
             back: hex(TrailView.backColor),
             width: 5.5,
-            twoWay: hasWayBack(legs),
           ),
           'dark': widget.services.settings?.mapStyle == MapStyle.dark,
           'mapMaxZoom': files.mapMaxZoom,

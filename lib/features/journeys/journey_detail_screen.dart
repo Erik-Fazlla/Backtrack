@@ -10,6 +10,7 @@ import '../../services/journey_repo.dart';
 import '../follow/follow_screen.dart';
 import '../map/map_geometry.dart';
 import '../map/trail_view.dart';
+import '../record/walk_state.dart';
 import 'elevation_chart.dart';
 import 'format.dart';
 import 'journey_3d_screen.dart';
@@ -220,7 +221,11 @@ class _JourneyDetailScreenState extends State<JourneyDetailScreen> {
                   ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            padding: const EdgeInsets.only(top: 8),
+            child: LineKey(points: line, legs: legs),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
             child: Row(
               children: [
                 CircleAvatar(radius: 6, backgroundColor: category),
@@ -233,6 +238,25 @@ class _JourneyDetailScreenState extends State<JourneyDetailScreen> {
                 ),
               ],
             ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(8),
+            child: Wrap(
+              children: [
+                _Tile('Distance', formatDistance(j.distanceM)),
+                _Tile('Time', formatDuration(j.durationS)),
+                _Tile('Climb', '+${j.gainM.toStringAsFixed(0)} m'),
+                _Tile('Descent', '−${j.lossM.toStringAsFixed(0)} m'),
+                _Tile('Highest',
+                    j.maxAltM == null ? '–' : '${j.maxAltM!.toStringAsFixed(0)} m'),
+                _Tile('Lowest',
+                    j.minAltM == null ? '–' : '${j.minAltM!.toStringAsFixed(0)} m'),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+            child: Text('Elevation', style: t.titleMedium),
           ),
           if (twoWay)
             Padding(
@@ -265,25 +289,6 @@ class _JourneyDetailScreenState extends State<JourneyDetailScreen> {
                 ],
               ),
             ),
-          Padding(
-            padding: const EdgeInsets.all(8),
-            child: Wrap(
-              children: [
-                _Tile('Distance', formatDistance(j.distanceM)),
-                _Tile('Time', formatDuration(j.durationS)),
-                _Tile('Climb', '+${j.gainM.toStringAsFixed(0)} m'),
-                _Tile('Descent', '−${j.lossM.toStringAsFixed(0)} m'),
-                _Tile('Highest',
-                    j.maxAltM == null ? '–' : '${j.maxAltM!.toStringAsFixed(0)} m'),
-                _Tile('Lowest',
-                    j.minAltM == null ? '–' : '${j.minAltM!.toStringAsFixed(0)} m'),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-            child: Text('Elevation', style: t.titleMedium),
-          ),
           Padding(
             padding: const EdgeInsets.fromLTRB(8, 8, 20, 8),
             child: ElevationChart(

@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:backtrack/core/elevation.dart';
+import 'package:backtrack/core/drawn_once.dart';
 import 'package:backtrack/core/geo.dart';
 import 'package:backtrack/core/route.dart';
 import 'package:backtrack/features/journeys/elevation_chart.dart';
@@ -73,14 +74,13 @@ void main() {
     expect([0, 49, 50, 149].map(settledCount), [0, 0, 50, 100]);
   });
 
-  test('going and returning: two lines, side by side', () {
+  test('a new way walked on the way back has its own colour', () {
     final pts = [for (var i = 0; i < 6; i++) p(38 + i * 0.001, 23)];
-    final f = routeGeoJson(
-        pts, const [RouteLeg(0, back: false), RouteLeg(4, back: true)],
-        out: '#00f', back: '#0f0', width: 6, twoWay: true)['features'] as List;
+    const legs = [RouteLeg(0, back: false), RouteLeg(4, back: true)];
+    final f = routeGeoJson(drawnOnce(pts, legs),
+        out: '#00f', back: '#0f0', width: 6)['features'] as List;
     final props = [for (final x in f) (x as Map)['properties'] as Map];
     expect(props.map((x) => x['color']), ['#00f', '#0f0']);
-    expect(props.map((x) => x['offset']), [3, 3]);
     List line(int i) =>
         (((f[i] as Map)['geometry'] as Map)['coordinates'] as List).single
             as List;
@@ -90,8 +90,9 @@ void main() {
   test('what was not recorded is a separate, dashed line', () {
     final pts = [for (var i = 0; i < 6; i++) p(38 + i * 0.001, 23)];
     pts[3] = pts[3].afterGap();
-    final f = routeGeoJson(pts, RouteLeg.single,
-        out: '#00f', back: '#0f0', width: 6, twoWay: false)['features'] as List;
+    final f = routeGeoJson(drawnOnce(pts, RouteLeg.single),
+        gaps: gapLines(pts),
+        out: '#00f', back: '#0f0', width: 6)['features'] as List;
     List lines(int i) =>
         ((f[i] as Map)['geometry'] as Map)['coordinates'] as List;
     expect(lines(0).map((l) => (l as List).length), [3, 3]);

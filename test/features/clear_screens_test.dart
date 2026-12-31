@@ -167,7 +167,7 @@ void main() {
       go(60, 40);
       await settle();
       expect(find.byKey(const Key('warnings_on')), findsOneWidget);
-      expect(find.text('Returning'), findsOneWidget);
+      expect(find.text('Different way back'), findsNothing);
       await shot(t, '${name}_4_guiding');
 
       await t.tap(find.byTooltip('Back'));

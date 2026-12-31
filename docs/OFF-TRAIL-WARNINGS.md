@@ -145,6 +145,19 @@ a new one, or 16 hours after its last point.
 - The key to the lines shows only the kinds that are on the map.
 - "How Backtrack works" opens once by itself, then from the ? button.
 
+## Every way is drawn once (0.8.0)
+
+- The GPS strays 9 to 11 m, so the same street walked twice gave two lines. A
+  way within 15 m of a line already drawn is not drawn again
+  (`lib/core/drawn_once.dart`). Green is only for new ways on the way back.
+- For the eye only: recorded points, distance, arrow and warnings do not use it.
+- Limits of 10, 12, 15 and 20 m drew the recorded walks almost the same.
+- The price: real paths closer than 15 m are drawn as one.
+
+Walk of 2026-12-31 18:25 (0.7.3): first warning at 21 m on the blended position
+and 24 m on the GPS chip, stopped at 32 m; the way back and the second
+destination gave no false warning, and guiding ended by itself at the start.
+
 ## Checked on real walks
 
 Every recorded walk replayed backwards gives no warning. Different walks on the

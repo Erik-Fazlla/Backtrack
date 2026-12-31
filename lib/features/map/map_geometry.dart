@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 
+import '../../core/drawn_once.dart';
 import '../../core/geo.dart';
-import '../../core/route.dart';
 
 /// Where the map looks: centre, zoom, and which compass direction is up.
 typedef MapView = ({double lat, double lon, double zoom, double bearing});
@@ -67,37 +67,35 @@ List<double> lonLat(TrackPoint p) => [p.lon, p.lat];
 Map<String, dynamic> featureCollection(List<Map<String, dynamic>> features) =>
     {'type': 'FeatureCollection', 'features': features};
 
-/// Going and returning parts in their own colour. With [twoWay] each keeps to
-/// its right, like traffic: on a path walked both ways they lie side by side.
+/// The [lines] of a journey, and what was not recorded in between. New ways
+/// walked on the way back have their own colour.
 Map<String, dynamic> routeGeoJson(
-  List<TrackPoint> points,
-  List<RouteLeg> legs, {
+  List<DrawnLine> lines, {
   required String out,
   required String back,
   required double width,
-  required bool twoWay,
+  List<List<TrackPoint>> gaps = const [],
 }) =>
     featureCollection([
       for (final isBack in [false, true])
-        if (legLines(points, legs, back: isBack) case final lines
-            when lines.isNotEmpty)
+        if ([for (final l in lines) if (l.back == isBack) l.points]
+            case final own when own.isNotEmpty)
           {
             'type': 'Feature',
             'properties': {
               'color': isBack ? back : out,
-              'width': twoWay ? width * 0.85 : width,
+              'width': width,
               'edge': width + 3,
-              'offset': twoWay ? width * 0.5 : 0,
             },
             'geometry': {
               'type': 'MultiLineString',
               'coordinates': [
-                for (final l in lines) [for (final p in l) lonLat(p)],
+                for (final l in own) [for (final p in l) lonLat(p)],
               ],
             },
           },
       // Not recorded: dashed, so it does not look like a path to follow.
-      if (gapLines(points) case final gaps when gaps.isNotEmpty)
+      if (gaps.isNotEmpty)
         {
           'type': 'Feature',
           'properties': {
@@ -105,7 +103,6 @@ Map<String, dynamic> routeGeoJson(
             'color': gapColor,
             'width': width * 0.6,
             'edge': width + 1,
-            'offset': 0,
           },
           'geometry': {
             'type': 'MultiLineString',

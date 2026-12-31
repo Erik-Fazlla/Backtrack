@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
 import '../../app_services.dart';
+import '../../core/drawn_once.dart';
 import '../../core/route.dart';
 import '../../services/app_settings.dart';
 import '../../services/journey_repo.dart';
@@ -27,7 +28,7 @@ class _Track {
   _Track(this.journey, this.parts);
   final Journey journey;
 
-  /// The trail, cut where it was not recorded.
+  /// The trail, every way once, cut where it was not recorded.
   final List<List<LatLng>> parts;
   late final points = [for (final p in parts) ...p];
 }
@@ -96,7 +97,8 @@ class JourneysMapScreenState extends State<JourneysMapScreen> {
       // Thin out long trails: plenty for drawing many lines at once.
       final step = (pts.length / 2000).ceil().clamp(1, 1 << 30);
       tracks.add(_Track(j, [
-        for (final part in splitAtGaps(pts))
+        for (final DrawnLine(points: part)
+            in drawnOnce(pts, RouteLeg.single))
           [
             for (var i = 0; i < part.length; i += step)
               LatLng(part[i].lat, part[i].lon),
