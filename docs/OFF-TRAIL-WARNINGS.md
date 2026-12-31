@@ -98,6 +98,25 @@ Code: `lib/core/steps_back.dart`, `trail_guide.dart` (`aimPoint`),
   circle is never drawn smaller than 10 m.
 - The dot is not pulled onto the trail: that would hide that you left it.
 
+## The position runs behind (0.7.1)
+
+Walk of 2026-12-31, evening: warned at 23 m by the phone's reckoning, really at
+about 40 to 45 m. The gyroscope shows the phone standing still from 325 s on,
+while Android's blended position went on "walking" from 29 to 45 m, at a claimed
+1 m/s and an accuracy of 3 m. Our own smoothing added at most 2 m and the
+delivery 0.1 s, so the delay is in the position Android hands out.
+
+- `ChipGps.kt` / `chip_gps.dart` read the GPS chip directly, next to the blended
+  position, while recording or guiding.
+- Only for the warnings, and only to make them come sooner: once the blended
+  position is 8 m off the line, the chip counts if it is further off (25 m more
+  at most, accuracy 12 m or better, not older than 3 s). On the line a stray
+  chip can not raise an alarm.
+- The dot and the recorded line still use the blended position. **Not proven
+  yet:** no walk has compared the two. The next one logs both, with the steps
+  walked, in `sessions/chip_<time>.jsonl`; if the chip is better, the line
+  should use it too.
+
 ## Stop is a pause (0.7.0)
 
 People press Stop on the peak and decide on the way down to go on to another

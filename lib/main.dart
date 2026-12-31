@@ -10,6 +10,7 @@ import 'features/journeys/journeys_map_screen.dart';
 import 'features/journeys/library_screen.dart';
 import 'features/record/record_screen.dart';
 import 'services/app_settings.dart';
+import 'services/chip_gps.dart';
 import 'services/gps_monitor.dart';
 import 'services/guide_alerts.dart';
 import 'services/ground_altitude.dart';
@@ -62,12 +63,14 @@ Future<void> main() async {
   await recorder.restore();
   final last = recorder.points.isEmpty ? null : recorder.points.last;
   maps.useFor(last?.lat, last?.lon);
+  final chip = ChipGps(logDir: Directory('${base.path}/sessions'));
   late final GpsMonitor gps;
   final heading = HeadingService();
   final follower = TrailFollower(
     positions: location.positions,
     releaseGps: () => gps.stop(),
     alerts: PhoneGuideAlerts(),
+    chip: () => chip.me,
     phoneDirection: () => heading.raw,
     onWalking: heading.walking,
     inFront: () =>
@@ -80,6 +83,10 @@ Future<void> main() async {
         ? follower.fixes
         : location.positions(background: false),
   );
+  void runChip() => chip.run(recorder.active || follower.active);
+  recorder.addListener(runChip);
+  follower.addListener(runChip);
+  runChip();
   final services = AppServices(
     recorder: recorder,
     repo: repo,

@@ -29,6 +29,7 @@ class TrailFollower extends ChangeNotifier {
     this.inFront,
     this.phoneDirection,
     this.onWalking,
+    this.chip,
     DateTime Function()? now,
   }) : _now = now ?? DateTime.now {
     alerts?.onNoticed = noticed;
@@ -49,6 +50,9 @@ class TrailFollower extends ChangeNotifier {
 
   /// The direction you walk in, once per position while you do.
   final void Function(double deg)? onWalking;
+
+  /// Where the GPS chip itself says you are; null when it is not sure.
+  final TrackPoint? Function()? chip;
 
   /// What the compass says, for the log.
   final Map<Object?, Object?>? Function()? phoneDirection;
@@ -289,6 +293,23 @@ class TrailFollower extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The blended position must have left the line this far itself. On the
+  /// line, a chip that strays in a narrow street must not raise an alarm.
+  static const _leavingM = 8.0;
+
+  /// The most the blended position was seen to be behind, and a bit.
+  static const _maxBehindM = 25.0;
+
+  /// How far off the trail you are for the warnings. The blended position
+  /// runs behind when you walk away (16 to 22 m on 2026-12-31), so once it is
+  /// leaving the line the chip counts if that is further off.
+  double _sooner(double offM, double? chipM) =>
+      chipM == null || offM < _leavingM
+          ? offM
+          : math.max(offM, math.min(chipM, offM + _maxBehindM));
+
+  double _warnOffM = 0;
+
   void _onFix(TrackPoint raw) {
     if (!_active) return;
     _fixes.add(raw);
@@ -317,9 +338,16 @@ class TrailFollower extends ChangeNotifier {
     if ((me.speedMps ?? 0) >= WalkingDirection.minSpeedMps) {
       if (walkingDeg case final w?) onWalking?.call(w);
     }
+    final chipAt = chip?.call();
+    final chipOff = chipAt == null
+        ? null
+        : math.min(guide.locate(chipAt, near: pos).offTrailM,
+            guide.locate(chipAt).offTrailM);
+    _warnOffM = _sooner(pos.offTrailM, chipOff);
     void log() => _write({
           ...raw.toJson(),
           'off': _round(pos.offTrailM),
+          if (chipOff != null) 'chipOff': _round(chipOff),
           'left': _round(remaining),
           if (_gap != null) 'gap': true,
           ..._logDirection(me),
@@ -350,8 +378,9 @@ class TrailFollower extends ChangeNotifier {
       _ => null,
     };
     final warning = _alarm.update(
-      offTrailM: math.max(0, pos.offTrailM - slack),
-      nearestM: math.max(0, guide.locate(me).offTrailM - slack),
+      offTrailM: math.max(0, _warnOffM - slack),
+      nearestM:
+          math.max(0, _sooner(guide.locate(me).offTrailM, chipOff) - slack),
       accuracyM: me.accuracyM,
       remainingM: guessed ?? remaining,
       shortestM: guessed ??
@@ -530,7 +559,7 @@ class TrailFollower extends ChangeNotifier {
     double? away;
     String? toward;
     if (pos != null && me != null) {
-      away = pos.offTrailM;
+      away = math.max(_warnOffM, pos.offTrailM);
       toward = compassPoint(bearingDeg(me, _guide!.pointAtAlong(pos.alongM)));
     }
     unawaited(_safely(() => alerts?.tell(
