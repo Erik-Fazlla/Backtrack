@@ -120,13 +120,17 @@ class TrailFollower extends ChangeNotifier {
   final _gapsTold = <double>{};
   bool get unrecorded => _gap != null && _active;
 
-  /// How far off the straight guess is still fine: a real path bends.
+  /// How far off the straight guess is still fine: a real path bends. Never
+  /// so far that you could be lost without a word.
+  static const _maxSlackM = 75.0;
   double get _gapSlackM => switch (_gap) {
-        final g? => (g.toM - g.fromM) / 2,
+        final g? => math.min(_maxSlackM, (g.toM - g.fromM) / 2),
         null => 0,
       };
 
   void _crossGap(TrailGuide guide, TrailPosition pos) {
+    // Off the recorded trail already: coming past a guess is not being back.
+    if (_alarm.offTrail && _gap == null) return;
     // Nearer to the recorded trail its own, stricter limits count again.
     final gap = _gap = guide.gapAt(pos.alongM);
     if (gap != null && _gapsTold.add(gap.fromM)) _tell(GuideSignal.unrecorded);
@@ -335,10 +339,14 @@ class TrailFollower extends ChangeNotifier {
 
     final wasOff = _alarm.offTrail;
     final slack = _gapSlackM;
-    // Where you are along a guessed line says nothing about your direction.
+    // Where you are along a guessed line says nothing about your direction;
+    // getting further from its end does. Half, because paths wind.
     final guessed = switch (_gap) {
       final g? when pos.alongM > g.fromM && pos.alongM < g.toM =>
-        _towardStart ? g.fromM : guide.lengthM - g.toM,
+        (_towardStart ? g.fromM : guide.lengthM - g.toM) +
+            distanceBetween(me,
+                    guide.pointAtAlong(_towardStart ? g.fromM : g.toM)) /
+                2,
       _ => null,
     };
     final warning = _alarm.update(

@@ -39,6 +39,7 @@ class _Store extends TrackStore {
   _Store(super.dir);
   final _lines = StringBuffer();
   File? file;
+  bool failTurn = false;
 
   @override
   Future<void> startSession(DateTime start,
@@ -67,6 +68,7 @@ class _Store extends TrackStore {
 
   @override
   Future<void> appendTurn({required bool back}) {
+    if (failTurn) throw const FileSystemException('disk full');
     save();
     return super.appendTurn(back: back);
   }
@@ -91,6 +93,7 @@ class _Phone {
   late Recorder rec;
   late AppServices app;
   var _s = 0;
+  double accuracyM = 4, mps = 1.4;
   Duration later = Duration.zero;
   DateTime get now =>
       DateTime.utc(2026, 12, 30).add(Duration(seconds: _s)).add(later);
@@ -134,17 +137,17 @@ class _Phone {
   static const _mLat = 1 / 111195.0;
   static final _mLon = _mLat / math.cos(38 * math.pi / 180);
 
-  /// Walk in a straight line to (north, east) metres, 1.4 m/s, one fix/s.
+  /// Walk in a straight line to (north, east) metres, one fix/s.
   Future<void> walkTo(double n, double e) async {
     final (n0, e0) = _at;
     final d = math.sqrt(math.pow(n - n0, 2) + math.pow(e - e0, 2));
-    final steps = (d / 1.4).ceil();
+    final steps = (d / mps).ceil();
     for (var i = 1; i <= steps; i++) {
       _gps?.add(TrackPoint(
           lat: 38 + (n0 + (n - n0) * i / steps) * _mLat,
           lon: 23 + (e0 + (e - e0) * i / steps) * _mLon,
-          accuracyM: 4,
-          speedMps: 1.4,
+          accuracyM: accuracyM,
+          speedMps: mps,
           time: DateTime.utc(2026, 12, 30).add(Duration(seconds: _s++))));
     }
     _at = (n, e);
@@ -404,6 +407,75 @@ void main() {
     expect(ph.warnings, isEmpty);
     await ph.walkTo(200, 60); // on the recorded trail warnings are back
     expect(ph.warnings, contains(GuideSignal.offTrail));
+  });
+
+  test('a long unrecorded part (cable car) does not switch warnings off',
+      () async {
+    await ph.walkTo(300, 0);
+    await ph.stop();
+    await ph.walkTo(300, 3000);
+    await ph.resume(back: false);
+    await ph.walkTo(500, 3000);
+    await ph.takeMeBack();
+    await ph.walkTo(300, 3000);
+    await ph.walkTo(300, 2500);
+    expect(ph.warnings, isEmpty);
+    await ph.walkTo(440, 2500);
+    expect(ph.warnings, contains(GuideSignal.offTrail));
+  });
+
+  test('walking away from where the trail goes on: wrong way', () async {
+    await ph.walkTo(300, 0);
+    await ph.stop();
+    await ph.walkTo(300, 1000);
+    await ph.resume(back: false);
+    await ph.walkTo(500, 1000);
+    await ph.takeMeBack();
+    await ph.walkTo(300, 1000);
+    await ph.walkTo(300, 600);
+    expect(ph.warnings, isEmpty);
+    await ph.walkTo(300, 750);
+    expect(ph.warnings, contains(GuideSignal.wrongWay));
+  });
+
+  test('lost, and passing an unrecorded part: still off trail', () async {
+    await ph.walkTo(300, 0);
+    await ph.stop();
+    await ph.walkTo(300, 200);
+    await ph.resume(back: false);
+    await ph.walkTo(700, 200);
+    await ph.takeMeBack();
+    await ph.walkTo(450, 200);
+    await ph.walkTo(450, 130); // off the trail
+    expect(ph.warnings, contains(GuideSignal.offTrail));
+    ph.alerts.heard.clear();
+    await ph.walkTo(355, 130); // beside the unrecorded part now
+    expect(ph.alerts.heard, isNot(contains(GuideSignal.backOnTrail)));
+    expect(ph.alerts.heard, isNot(contains(GuideSignal.unrecorded)));
+    expect(ph.app.follower.offTrail, isTrue);
+  });
+
+  test('going on by bike under trees: recording does start', () async {
+    await ph.walkTo(200, 0);
+    await ph.stop();
+    ph.accuracyM = 20;
+    ph.mps = 6;
+    await ph.resume(back: false);
+    expect(ph.rec.settling, isTrue);
+    await ph.walkTo(700, 0);
+    expect(ph.rec.settling, isFalse);
+    expect(ph.rec.points.last.lat, closeTo(38 + 700 / 111195, 50 / 111195));
+  });
+
+  test('one failed write does not lose the rest', () async {
+    await ph.walkTo(100, 0);
+    (ph.rec.store as _Store).failTurn = true;
+    await ph.takeMeBack();
+    await ph.walkTo(50, 0);
+    await ph.stop();
+    final s = (await TrackStore(dir).loadLatest())!;
+    expect(s.finished, isTrue);
+    expect(trailDistance(s.points), closeTo(150, 12));
   });
 
   test('lost far from an unrecorded part still warns', () async {

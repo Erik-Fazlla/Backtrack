@@ -104,7 +104,7 @@ class Recorder extends ChangeNotifier {
     if (!active || _points.length < 2 || back == goingBack) return;
     _legs = turn(_legs, back: back, count: _points.length);
     _homeLine = null;
-    _writes = _writes.then((_) => store.appendTurn(back: back));
+    _write(() => store.appendTurn(back: back));
     notifyListeners();
   }
 
@@ -135,7 +135,7 @@ class Recorder extends ChangeNotifier {
   void markSaved(int? id, int count) {
     _savedId = id;
     _savedCount = count;
-    _writes = _writes.then((_) => store.appendSaved(id, count));
+    _write(() => store.appendSaved(id, count));
     notifyListeners();
   }
 
@@ -152,10 +152,8 @@ class Recorder extends ChangeNotifier {
   /// Go on with the same journey after Stop: home ([back]) or further.
   void resume({required bool back, bool gpsReady = false}) {
     if (!canResume) return;
-    _writes = _writes.then((_) => store.reopen());
+    _write(() => store.reopen());
     _resetGps();
-    // You may be walking already: do not wait for you to stand still.
-    _firstWarmupFix = DateTime.utc(2000);
     if (gpsReady) _warmup.markReady();
     _resumed = true;
     _state = RecState.recording;
@@ -167,6 +165,13 @@ class Recorder extends ChangeNotifier {
   /// Nothing saved since recording went on: the next point may be far from
   /// the last one.
   bool _resumed = false;
+
+  /// Going on, but the GPS has not settled: nothing is recorded yet.
+  bool get settling => _state == RecState.recording && !_warmup.ready;
+
+  /// Under trees or on a bike the fixes may never agree. Losing the way is
+  /// worse than a rough first point; [_filter] still drops bad ones.
+  static const _maxResumeWait = Duration(seconds: 15);
 
   TrackPoint _markGap(TrackPoint p) =>
       _resumed && _points.isNotEmpty && distanceBetween(_points.last, p) > gapM
@@ -201,14 +206,7 @@ class Recorder extends ChangeNotifier {
     _savedCount = 0;
     if (gpsReady) _warmup.markReady();
     _startedAt = _now();
-    // Late writes belong to the last session, and a failed one there must not
-    // stop this one from being kept.
-    try {
-      await _writes;
-    } catch (e) {
-      debugPrint('[rec] earlier write failed: $e');
-      _writes = Future.value();
-    }
+    await _writes; // late ones belong to the last session
     await store.startSession(_startedAt!,
         meta: sessionMeta?.call(), prelude: prelude);
     _state = RecState.waitingForFix;
@@ -283,6 +281,16 @@ class Recorder extends ChangeNotifier {
   /// arrive faster than the file system flushes.
   Future<void> _writes = Future.value();
 
+  /// One failed write must not keep the ones after it off the disk.
+  Future<void> _write(Future<void> Function() f) =>
+      _writes = _writes.then((_) async {
+        try {
+          await f();
+        } catch (e) {
+          debugPrint('[rec] write failed: $e');
+        }
+      });
+
   /// Completes when every accepted point is on disk.
   Future<void> idle() => _writes;
 
@@ -291,7 +299,7 @@ class Recorder extends ChangeNotifier {
       return;
     }
     _latest = _markGap(p);
-    _writes = _writes.then((_) => store.appendRaw(p)); // diagnosis log
+    _write(() => store.appendRaw(p)); // diagnosis log
 
     // 0. wait until the GPS has settled (no lines drawn while it converges)
     if (!_warmup.ready) {
@@ -300,9 +308,10 @@ class Recorder extends ChangeNotifier {
       final loose = _looseWarmup.feed(p);
       // Never block forever: under trees accuracy can stay at +-10-15 m.
       // After 30 s of fixes, the looser old rule is good enough.
-      final waitedLong =
-          p.time.difference(_firstWarmupFix!) >= _maxStrictWait;
-      if (strict || (loose && waitedLong)) {
+      final waited = p.time.difference(_firstWarmupFix!);
+      if (strict ||
+          (loose && (_resumed || waited >= _maxStrictWait)) ||
+          (_resumed && waited >= _maxResumeWait)) {
         _warmup.markReady();
         _filter.reset();
         _smoother.reset();
@@ -346,7 +355,7 @@ class Recorder extends ChangeNotifier {
           _startSeen = p.time;
         }
         _state = RecState.recording;
-        _writes = _writes.then((_) => store.append(s));
+        _write(() => store.append(s));
       }
     }
     notifyListeners();
@@ -382,7 +391,7 @@ class Recorder extends ChangeNotifier {
       return;
     }
     _points[0] = s;
-    _writes = _writes.then((_) => store.appendStart(s));
+    _write(() => store.appendStart(s));
   }
 
   /// Latest smoothed position that passed the filters, saved or not.
@@ -430,13 +439,13 @@ class Recorder extends ChangeNotifier {
       if (d >= 1) {
         _distanceM += d;
         _points.add(end);
-        _writes = _writes.then((_) => store.append(end));
+        _write(() => store.append(end));
       }
     }
     _lastGood = null;
     _state = RecState.stopped;
     // In line with the points, so going on again can follow at any time.
-    final done = _writes = _writes.then((_) => store.finish());
+    final done = _write(store.finish);
     _stopping = false;
     notifyListeners(); // UI flips at once; disk work follows
     await done;

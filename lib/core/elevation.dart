@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'geo.dart';
+import 'route.dart';
 
 /// Climb/descent summary of a trail.
 class ElevationStats {
@@ -60,7 +61,21 @@ List<ProfilePoint> _despiked(List<ProfilePoint> raw,
 /// Each value is read off a straight line fitted to its neighbours. A plain
 /// average would lag at both ends of the trail, where neighbours exist on
 /// one side only, and show a 10 % climb as 7 %.
-List<ProfilePoint> _smoothed(List<TrackPoint> pts, {double windowM = 60}) {
+///
+/// Each side of a part that was not recorded is smoothed on its own.
+List<ProfilePoint> _smoothed(List<TrackPoint> pts) {
+  var from = 0.0;
+  final out = <ProfilePoint>[];
+  for (final part in splitAtGaps(pts)) {
+    for (final p in _smoothedPart(part)) {
+      out.add(ProfilePoint(from + p.distanceM, p.altitudeM));
+    }
+    from += trailDistance(part);
+  }
+  return out;
+}
+
+List<ProfilePoint> _smoothedPart(List<TrackPoint> pts, {double windowM = 60}) {
   final all = <ProfilePoint>[];
   var d = 0.0;
   TrackPoint? prev;
@@ -155,7 +170,24 @@ List<TrackPoint> groundCorrected(List<TrackPoint> pts, List<double?> ground,
 /// Total climb and descent, measured from each low point to the next high
 /// point and back. Swings smaller than [thresholdM] are GPS wander, not
 /// hills, and are ignored; bigger ones count in full.
+///
+/// What was not recorded (perhaps a cable car) is not climbed.
 ElevationStats elevationStats(List<TrackPoint> pts, {double thresholdM = 5}) {
+  final parts = [
+    for (final part in splitAtGaps(pts))
+      _statsOfPart(part, thresholdM: thresholdM),
+  ];
+  double? pick(Iterable<double?> all, double Function(double, double) f) =>
+      all.nonNulls.fold<double?>(null, (a, b) => a == null ? b : f(a, b));
+  return ElevationStats(
+    gainM: parts.fold(0, (a, p) => a + p.gainM),
+    lossM: parts.fold(0, (a, p) => a + p.lossM),
+    maxM: pick(parts.map((p) => p.maxM), math.max),
+    minM: pick(parts.map((p) => p.minM), math.min),
+  );
+}
+
+ElevationStats _statsOfPart(List<TrackPoint> pts, {double thresholdM = 5}) {
   final s = _smoothed(pts);
   if (s.isEmpty) return ElevationStats.empty;
   var gain = 0.0, loss = 0.0;

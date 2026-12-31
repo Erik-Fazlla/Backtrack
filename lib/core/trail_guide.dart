@@ -61,15 +61,13 @@ class TrailGuide {
       if (trail[i].gap) (fromM: _cum[i - 1], toM: _cum[i]),
   ];
 
-  /// The unrecorded part you are in, or at either end of.
+  /// The unrecorded part you are in.
   ({double fromM, double toM})? gapAt(double alongM) {
     for (final g in gaps) {
-      if (alongM >= g.fromM - _gapEndM && alongM <= g.toM + _gapEndM) return g;
+      if (alongM >= g.fromM && alongM <= g.toM) return g;
     }
     return null;
   }
-
-  static const _gapEndM = 20.0;
 
   /// Your nearest spot on the trail.
   ///

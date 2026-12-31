@@ -157,7 +157,7 @@ class _RecordScreenState extends State<RecordScreen> {
   Future<void> _start() => _once(() async {
     if (rec.state == RecState.stopped &&
         rec.points.length >= 2 &&
-        _savedId == null &&
+        (_savedId == null || rec.changedSinceSaved) &&
         !await _confirmNew()) {
       return;
     }
@@ -194,6 +194,10 @@ class _RecordScreenState extends State<RecordScreen> {
 
   /// Go on with the stopped journey. False when the GPS is not available.
   Future<bool> _resume({required bool back}) async {
+    if (!rec.canResume) {
+      setState(() {}); // too long ago by now: show the other buttons
+      return false;
+    }
     if (!await _locationReady()) return false;
     // The app has one GPS stream: let go of the warm-up first.
     final gps = widget.services?.gps;
@@ -498,7 +502,7 @@ class _RecordScreenState extends State<RecordScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (pts.isEmpty)
+              if (pts.isEmpty || rec.settling)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: SizedBox(
@@ -510,6 +514,9 @@ class _RecordScreenState extends State<RecordScreen> {
                         padding: const EdgeInsets.all(12),
                         child: Text(
                           switch (rec.state) {
+                            RecState.recording =>
+                              'Getting your position… Recording goes on in a '
+                                  'moment.',
                             RecState.waitingForFix =>
                               'Getting an accurate position… '
                                   '${rec.warmupProgress}/${rec.warmupRequired}\n'
@@ -767,7 +774,7 @@ class _RecordScreenState extends State<RecordScreen> {
                 child: _mapStack(context, full: false),
               ),
             ),
-            if (rec.state == RecState.recording && !rec.moving)
+            if (rec.state == RecState.recording && !rec.moving && !rec.settling)
               Text(
                 'Standing still: trail paused',
                 style: Theme.of(context).textTheme.labelMedium,

@@ -19,6 +19,23 @@ List<TrackPoint> walk(List<double?> alts) => [
     ];
 
 void main() {
+  test('a cable car that was not recorded is not climbed', () {
+    TrackPoint at(int i, double alt) => TrackPoint(
+        lat: 38 + i * 10 / 111195,
+        lon: 23,
+        accuracyM: 4,
+        altitudeM: alt,
+        time: DateTime.utc(2026).add(Duration(seconds: i * 8)));
+    final s = elevationStats([
+      for (var i = 0; i < 40; i++) at(i, 100),
+      at(240, 900).afterGap(),
+      for (var i = 241; i < 280; i++) at(i, 900),
+    ]);
+    expect((s.gainM, s.lossM), (0, 0));
+    expect(s.maxM, closeTo(900, 1));
+    expect(s.minM, closeTo(100, 1));
+  });
+
   group('elevationStats', () {
     test('no altitude data -> zeros, nulls', () {
       final s = elevationStats(walk([null, null, null]));

@@ -98,6 +98,24 @@ Code: `lib/core/steps_back.dart`, `trail_guide.dart` (`aimPoint`),
   circle is never drawn smaller than 10 m.
 - The dot is not pulled onto the trail: that would hide that you left it.
 
+## Stop is a pause (0.7.0)
+
+People press Stop on the peak and decide on the way down to go on to another
+one. So the journey is over only when you are back at the start, when you begin
+a new one, or 16 hours after its last point.
+
+- After Stop, **Take me back** records the way home into the same journey and
+  **Continue** records the way on. On the way home New destination works as
+  always. Saved already: the journey in the Library is updated.
+- If recording goes on more than 20 m from where it had ended (also after the
+  phone closed the app), the way in between is marked as not recorded: dashed
+  on the map, not counted in the distance.
+- Guiding across such a part: a message once, the arrow points to where the
+  trail goes on, and the off-trail limits are wider by half the length of the
+  part (75 m at most), because the straight line is only a guess. "Wrong way"
+  comes when you get 80 m further from where the trail goes on. On
+  the recorded trail the normal limits count again.
+
 ## Checked on real walks
 
 Every recorded walk replayed backwards gives no warning. Different walks on the
