@@ -14,7 +14,7 @@ import android.os.Looper
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 
-/** Lock-screen message while guiding. The buzz itself is played from Dart. */
+/** Lock-screen message while guiding. Also plays the alarm sound; the buzz is played from Dart. */
 class GuideAlerts(private val context: Context, messenger: BinaryMessenger) {
     private val manager = context.getSystemService(NotificationManager::class.java)
 
@@ -26,7 +26,7 @@ class GuideAlerts(private val context: Context, messenger: BinaryMessenger) {
                     result.success(null)
                 }
                 "sound" -> {
-                    sound()
+                    sound(call.argument<Int>("ms")!!)
                     result.success(null)
                 }
                 "clear" -> {
@@ -38,11 +38,11 @@ class GuideAlerts(private val context: Context, messenger: BinaryMessenger) {
         }
     }
 
-    /** Alarm beeps for 4 s, at the phone's alarm volume, also when it is on silent. */
-    private fun sound() {
+    /** Alarm beeps, at the phone's alarm volume, also when it is on silent. */
+    private fun sound(ms: Int) {
         val tone = ToneGenerator(AudioManager.STREAM_ALARM, ToneGenerator.MAX_VOLUME)
-        tone.startTone(ToneGenerator.TONE_CDMA_EMERGENCY_RINGBACK, SOUND_MS)
-        Handler(Looper.getMainLooper()).postDelayed({ tone.release() }, SOUND_MS + 300L)
+        tone.startTone(ToneGenerator.TONE_CDMA_EMERGENCY_RINGBACK, ms)
+        Handler(Looper.getMainLooper()).postDelayed({ tone.release() }, ms + 300L)
     }
 
     private fun show(title: String, text: String) {
@@ -86,6 +86,5 @@ class GuideAlerts(private val context: Context, messenger: BinaryMessenger) {
     private companion object {
         const val CHANNEL = "off_trail_warnings"
         const val ID = 7301
-        const val SOUND_MS = 4000
     }
 }

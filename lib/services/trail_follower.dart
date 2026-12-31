@@ -76,9 +76,6 @@ class TrailFollower extends ChangeNotifier {
   DateTime? _lastGood;
   DateTime? _gpsLostTold;
 
-  /// The same warning in a row, without having come back in between.
-  GuideSignal? _ignored;
-
   List<TrackPoint> get trail => _trail;
   TrailGuide? get guide => _guide;
   String get title => _title;
@@ -129,7 +126,6 @@ class TrailFollower extends ChangeNotifier {
     _arrived = false;
     _gpsLost = false;
     _gpsBroken = false;
-    _ignored = null;
     _lastGood = _now();
     _active = true;
     _openLog();
@@ -228,6 +224,7 @@ class TrailFollower extends ChangeNotifier {
 
     final warning = _alarm.update(
       offTrailM: pos.offTrailM,
+      nearestM: guide.locate(me).offTrailM,
       accuracyM: me.accuracyM,
       remainingM: remaining,
       shortestM:
@@ -244,9 +241,7 @@ class TrailFollower extends ChangeNotifier {
       case TrailWarning.backOnTrail:
         _tell(GuideSignal.backOnTrail);
       case null:
-        if (_ignored == GuideSignal.wrongWay && !_alarm.wrongWay) {
-          _ignored = null; // turned round
-        }
+        break;
     }
     notifyListeners();
   }
@@ -273,12 +268,7 @@ class TrailFollower extends ChangeNotifier {
   }
 
   void _tell(GuideSignal s) {
-    final loud = s == _ignored;
-    _ignored = switch (s) {
-      GuideSignal.offTrail || GuideSignal.wrongWay || GuideSignal.gpsLost => s,
-      _ => null,
-    };
-    _write({'told': s.name, if (loud) 'loud': true, 't': _now().toUtc().millisecondsSinceEpoch});
+    _write({'told': s.name, 't': _now().toUtc().millisecondsSinceEpoch});
     final pos = _pos, me = _me;
     double? away;
     String? toward;
@@ -292,7 +282,6 @@ class TrailFollower extends ChangeNotifier {
           toward: toward,
           towardStart: _towardStart,
           gpsOff: _gpsBroken,
-          loud: loud,
         )));
   }
 
