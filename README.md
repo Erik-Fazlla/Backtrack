@@ -27,11 +27,11 @@ Everything stays on your phone: no account, no cloud, no tracking.
 
 ## Install
 
-1. On your Android phone, download the `.apk` from the
-   [latest release](../../releases/latest).
-2. Open it and allow "install unknown apps" for your browser or file app.
-3. Allow location and notifications. Recording keeps running with the screen
-   off (shown as a notification).
+No download right now: the next version is being tested on real walks first.
+Until then, build it from source (below).
+
+Allow location and notifications. Recording keeps running with the screen off
+(shown as a notification).
 
 Android 7.0 or newer. Not on the Play Store.
 
