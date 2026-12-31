@@ -121,6 +121,9 @@ void main() {
       await shot(t, '${name}_0_how');
       await t.ensureVisible(find.byKey(const Key('how_ok')));
       await settle();
+      // Clear of the phone's own buttons.
+      expect(t.getRect(find.byKey(const Key('how_ok'))).bottom,
+          lessThanOrEqualTo(851 - 24));
       await tap('how_ok');
       expect(find.text('How Backtrack works'), findsNothing);
       expect(settings.firstRun, isFalse);
