@@ -233,6 +233,63 @@ void main() {
     });
   }
 
+  testWidgets('after Stop: go on with the same journey', (t) async {
+    final fixes = StreamController<TrackPoint>.broadcast();
+    final (s, rec) = await services(t, gpsFixes: () => fixes.stream);
+    Future<void> settle() async {
+      for (var i = 0; i < 6; i++) {
+        await t.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await t.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await t.pumpWidget(MaterialApp(home: AppShell(services: s)));
+    await t.runAsync(() => rec.start(gpsReady: true));
+    final from = DateTime.now().toUtc().subtract(const Duration(minutes: 5));
+    for (var i = 0; i <= 60; i++) {
+      fixes.add(TrackPoint(
+          lat: 38 + i * 1.4 / 111195,
+          lon: 23.7,
+          accuracyM: 4,
+          speedMps: 1.4,
+          time: from.add(Duration(seconds: i))));
+    }
+    await settle();
+    unawaited(rec.stop());
+    await settle();
+    expectApart(t, {
+      'back': find.byKey(const Key('take_me_back')),
+      'continue': find.byKey(const Key('continue_recording')),
+      'save': find.byKey(const Key('save_journey')),
+      'new': find.byKey(const Key('record')),
+      'stats': find.byKey(const Key('full_stats')),
+    });
+    // An unsaved walk is not thrown away by one tap.
+    await t.tap(find.byKey(const Key('record')));
+    await settle();
+    expect(find.byKey(const Key('confirm_new')), findsOneWidget);
+    await t.tap(find.text('Cancel'));
+    await settle();
+    expect(rec.state, RecState.stopped);
+
+    await t.tap(find.byKey(const Key('continue_recording')));
+    await settle();
+    expect(rec.state, RecState.recording);
+    expect(rec.goingBack, isFalse);
+    unawaited(rec.stop());
+    await settle();
+    await t.tap(find.byKey(const Key('take_me_back')));
+    await settle();
+    expect(rec.state, RecState.recording);
+    expect(s.guidingHome, isTrue);
+    expect(find.byKey(const Key('new_destination')), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    unawaited(s.follower.stop());
+    unawaited(rec.stop());
+    await settle();
+  });
+
   testWidgets('leaving the guiding screen keeps guiding', (t) async {
     final fixes = StreamController<TrackPoint>.broadcast(sync: true);
     final (s, _) = await services(t,

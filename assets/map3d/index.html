@@ -33,7 +33,9 @@ window.showJourney = async ({trail, lines, dark, mapMaxZoom, terrainMaxZoom, hei
   // Last: over the street names, which otherwise break up the line.
   layers.push(
     {...line('trail-edge'), paint: {'line-color': '#fff', 'line-width': ['get', 'edge'], 'line-offset': ['get', 'offset']}},
-    {...line('trail'), paint: {'line-color': ['get', 'color'], 'line-width': ['get', 'width'], 'line-offset': ['get', 'offset']}});
+    {...line('trail'), filter: ['!', ['has', 'gap']], paint: {'line-color': ['get', 'color'], 'line-width': ['get', 'width'], 'line-offset': ['get', 'offset']}},
+    {id: 'trail-gap', type: 'line', source: 'trail', filter: ['has', 'gap'],
+      paint: {'line-color': ['get', 'color'], 'line-width': ['get', 'width'], 'line-dasharray': [1.5, 1.5]}});
   layers.splice(firstRoad, 0, {
     id: 'hills', type: 'hillshade', source: 'hills',
     paint: {'hillshade-exaggeration': 0.55, 'hillshade-shadow-color': dark ? '#000' : '#4b5a52'},

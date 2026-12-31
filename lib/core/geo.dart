@@ -13,6 +13,7 @@ class TrackPoint {
     this.speedMps,
     this.headingDeg,
     this.headingErrorDeg,
+    this.gap = false,
   });
 
   final double lat;
@@ -31,6 +32,22 @@ class TrackPoint {
   final double? headingErrorDeg;
   final DateTime time;
 
+  /// How you got here from the point before was not recorded: recording was
+  /// stopped, or the phone had closed the app.
+  final bool gap;
+
+  TrackPoint afterGap() => TrackPoint(
+        lat: lat,
+        lon: lon,
+        accuracyM: accuracyM,
+        time: time,
+        altitudeM: altitudeM,
+        speedMps: speedMps,
+        headingDeg: headingDeg,
+        headingErrorDeg: headingErrorDeg,
+        gap: true,
+      );
+
   TrackPoint withAltitude(double altitudeM) => TrackPoint(
         lat: lat,
         lon: lon,
@@ -40,6 +57,7 @@ class TrackPoint {
         speedMps: speedMps,
         headingDeg: headingDeg,
         headingErrorDeg: headingErrorDeg,
+        gap: gap,
       );
 
   Map<String, Object?> toJson() => {
@@ -50,6 +68,7 @@ class TrackPoint {
         if (speedMps != null) 'spd': speedMps,
         if (headingDeg != null) 'hdg': headingDeg,
         if (headingErrorDeg != null) 'hdgErr': headingErrorDeg,
+        if (gap) 'gap': true,
         't': time.toUtc().millisecondsSinceEpoch,
       };
 
@@ -61,6 +80,7 @@ class TrackPoint {
         speedMps: (j['spd'] as num?)?.toDouble(),
         headingDeg: (j['hdg'] as num?)?.toDouble(),
         headingErrorDeg: (j['hdgErr'] as num?)?.toDouble(),
+        gap: j['gap'] == true,
         time: DateTime.fromMillisecondsSinceEpoch(j['t'] as int, isUtc: true),
       );
 }
@@ -81,11 +101,11 @@ double distanceMeters(double lat1, double lon1, double lat2, double lon2) {
 double distanceBetween(TrackPoint a, TrackPoint b) =>
     distanceMeters(a.lat, a.lon, b.lat, b.lon);
 
-/// Total length of the trail in metres.
+/// Total length of the trail in metres, without parts that were not recorded.
 double trailDistance(List<TrackPoint> pts) {
   var sum = 0.0;
   for (var i = 1; i < pts.length; i++) {
-    sum += distanceBetween(pts[i - 1], pts[i]);
+    if (!pts[i].gap) sum += distanceBetween(pts[i - 1], pts[i]);
   }
   return sum;
 }
@@ -125,5 +145,6 @@ TrackPoint extrapolate(TrackPoint p, Duration ahead,
     speedMps: p.speedMps,
     headingDeg: p.headingDeg,
     time: p.time,
+    gap: p.gap,
   );
 }

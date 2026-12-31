@@ -36,14 +36,40 @@ List<RouteLeg> turn(List<RouteLeg> legs,
 
 bool hasWayBack(List<RouteLeg> legs) => legs.any((l) => l.back);
 
+/// Recording went on this far from where it had ended: the way in between is
+/// unknown. Less is within what the GPS strays.
+const gapM = 20.0;
+
+/// [points] cut where the way was not recorded.
+List<List<TrackPoint>> splitAtGaps(List<TrackPoint> points) {
+  final cuts = [
+    0,
+    for (var i = 1; i < points.length; i++)
+      if (points[i].gap) i,
+    points.length,
+  ];
+  return [
+    for (var i = 1; i < cuts.length; i++)
+      points.sublist(cuts[i - 1], cuts[i]),
+  ];
+}
+
+/// Both ends of every part that was not recorded.
+List<List<TrackPoint>> gapLines(List<TrackPoint> points) => [
+      for (var i = 1; i < points.length; i++)
+        if (points[i].gap) [points[i - 1], points[i]],
+    ];
+
 /// The lines to draw for the going ([back] false) or returning parts. Each
-/// begins at the last point of the part before it, so there are no gaps.
+/// begins at the last point of the part before it, so they join up; parts
+/// that were not recorded are left out (see [gapLines]).
 List<List<TrackPoint>> legLines(List<TrackPoint> points, List<RouteLeg> legs,
         {required bool back}) =>
     [
       for (final (i, l) in legs.indexed)
         if (l.back == back)
-          if (_slice(points, legs, i) case final s when s.length > 1) s,
+          for (final s in splitAtGaps(_slice(points, legs, i)))
+            if (s.length > 1) s,
     ];
 
 List<TrackPoint> _slice(List<TrackPoint> points, List<RouteLeg> legs, int i) {
@@ -84,10 +110,19 @@ WayHome wayHome(List<TrackPoint> points, List<RouteLeg> legs) {
   var cutM = 0.0;
   var since = <TrackPoint>[];
 
-  for (final (i, leg) in legs.indexed) {
-    final to = i + 1 < legs.length ? legs[i + 1].start : points.length;
-    final walked = points.sublist(leg.start, to);
-    if (!leg.back) {
+  // After a gap you may be anywhere, also back on the trail: judge that part
+  // like a new one.
+  final parts = [
+    for (final (i, leg) in legs.indexed)
+      for (final walked in splitAtGaps(points.sublist(leg.start,
+          i + 1 < legs.length ? legs[i + 1].start : points.length)))
+        (leg.back, walked),
+  ];
+  TrailGuide? guide;
+  TrailPosition? pos;
+  for (final (back, walked) in parts) {
+    if (!back) {
+      guide = null;
       if (home.isEmpty) {
         home = walked;
       } else if (walked.isNotEmpty) {
@@ -100,10 +135,12 @@ WayHome wayHome(List<TrackPoint> points, List<RouteLeg> legs) {
       continue;
     }
     if (home.length < 2) continue;
-    final guide = TrailGuide(home);
-    cutM = guide.lengthM;
-    since = [];
-    var pos = guide.at(cutM);
+    if (guide == null) {
+      guide = TrailGuide(home);
+      cutM = guide.lengthM;
+      since = [];
+      pos = guide.at(cutM);
+    }
     for (final p in walked) {
       pos = guide.locate(p, near: pos);
       if (pos.offTrailM <= _joinM) {
@@ -161,5 +198,8 @@ List<TrackPoint> _upTo(List<TrackPoint> line, double alongM) {
   if (alongM >= guide.lengthM) return line;
   final at = guide.pointAtAlong(alongM);
   final last = guide.segmentAt(alongM);
-  return [...line.take(last + 1), if (alongM > 0) at];
+  return [
+    ...line.take(last + 1),
+    if (alongM > 0) line[last + 1].gap ? at.afterGap() : at,
+  ];
 }

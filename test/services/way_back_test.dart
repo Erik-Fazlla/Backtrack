@@ -91,6 +91,9 @@ class _Phone {
   late Recorder rec;
   late AppServices app;
   var _s = 0;
+  Duration later = Duration.zero;
+  DateTime get now =>
+      DateTime.utc(2026, 12, 30).add(Duration(seconds: _s)).add(later);
   var _at = (0.0, 0.0);
 
   Stream<TrackPoint> _positions() {
@@ -108,6 +111,7 @@ class _Phone {
     rec = Recorder(
         store: _Store(dir),
         positions: _positions,
+        now: () => now,
         warmup: GpsWarmup(requiredFixes: 1, maxAccuracyM: 25));
     app = AppServices(
         recorder: rec,
@@ -151,6 +155,26 @@ class _Phone {
   Future<void> takeMeBack() async {
     rec.turnTo(back: true);
     await app.resumeGuiding();
+  }
+
+  /// Stop on the Record screen.
+  Future<void> stop() async {
+    await app.follower.stop();
+    await rec.stop();
+    await rec.idle();
+  }
+
+  /// Take me back or Continue after Stop.
+  Future<void> resume({required bool back}) async {
+    rec.resume(back: back);
+    if (back) await app.resumeGuiding();
+  }
+
+  Future<void> settle() async {
+    for (var i = 0; i < 5; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await rec.idle();
+    }
   }
 
   Iterable<GuideSignal> get warnings => alerts.heard.where((s) => const {
@@ -307,6 +331,161 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 20));
     expect(ph.app.follower.arrived, isTrue);
     expect(ph.rec.state, RecState.recording);
+  });
+
+  for (final kill in [false, true]) {
+    test(
+        'Stop and Save on peak 1, then peak 2: still one journey'
+        '${kill ? ', app killed' : ''}', () async {
+      await ph.walkTo(600, 0);
+      await ph.stop();
+      expect(ph.gpsOn, isFalse);
+      final cat = (await repo.categories()).first.id;
+      final id = await repo.save(
+          name: 'Two peaks', categoryId: cat, points: ph.rec.points);
+      ph.rec.markSaved(id, ph.rec.points.length);
+      if (kill) await ph.killAndReopen();
+      expect(ph.rec.canResume, isTrue);
+      await ph.resume(back: true);
+      if (kill) await ph.killAndReopen();
+      expect(ph.app.guidingHome, isTrue);
+      await ph.walkTo(250, 0);
+      await ph.app.newDestination();
+      await ph.walkTo(250, 400);
+      await ph.takeMeBack();
+      await ph.walkTo(250, 0);
+      await ph.walkTo(0, 0);
+      await ph.settle();
+      expect(ph.app.follower.arrived, isTrue);
+      expect(ph.rec.state, RecState.stopped);
+      expect(ph.rec.canResume, isFalse, reason: 'the journey is over');
+      expect(ph.warnings, isEmpty);
+      expect(ph.rec.points.any((p) => p.gap), isFalse);
+      expect(ph.rec.legs.map((l) => l.back), [false, true, false, true]);
+
+      final all = await repo.list();
+      expect(all.single.id, id);
+      expect(all.single.name, 'Two peaks');
+      expect(all.single.distanceM, closeTo(2000, 40));
+      expect((await repo.points(id)).length, ph.rec.points.length);
+      expect(await repo.legs(id), ph.rec.legs);
+      expect(ph.rec.changedSinceSaved, isFalse);
+    });
+  }
+
+  test('walked on while stopped: marked as not recorded, also after a kill',
+      () async {
+    await ph.walkTo(300, 0);
+    await ph.stop();
+    await ph.walkTo(300, 200); // nothing records this
+    await ph.resume(back: false);
+    await ph.killAndReopen();
+    expect(ph.rec.state, RecState.recording);
+    await ph.walkTo(600, 200);
+    final p = ph.rec.points;
+    expect(p.where((x) => x.gap).length, 1);
+    expect(ph.rec.distanceM, closeTo(600, 25), reason: 'without the gap');
+    expect(trailDistance(p), closeTo(ph.rec.distanceM, 1));
+    expect(gapLines(p).single.map((x) => x.gap), [false, true]);
+    await ph.takeMeBack();
+    ph.alerts.heard.clear();
+    await ph.walkTo(300, 200);
+    expect(ph.warnings, isEmpty);
+    // A bend in the part nobody recorded is no reason for an alarm.
+    await ph.walkTo(370, 100);
+    expect(ph.app.follower.unrecorded, isTrue);
+    expect(ph.alerts.heard, [GuideSignal.unrecorded]);
+    final aim = ph.app.follower.aim!;
+    expect((aim.lat - 38) * 111195, closeTo(300, 12));
+    expect((aim.lon - 23).abs() * 87000, lessThan(12));
+    await ph.walkTo(300, 0);
+    await ph.walkTo(200, 0);
+    expect(ph.app.follower.unrecorded, isFalse);
+    expect(ph.warnings, isEmpty);
+    await ph.walkTo(200, 60); // on the recorded trail warnings are back
+    expect(ph.warnings, contains(GuideSignal.offTrail));
+  });
+
+  test('lost far from an unrecorded part still warns', () async {
+    await ph.walkTo(300, 0);
+    await ph.stop();
+    await ph.walkTo(300, 100);
+    await ph.resume(back: false);
+    await ph.walkTo(500, 100);
+    await ph.takeMeBack();
+    await ph.walkTo(300, 100);
+    await ph.walkTo(300, 50);
+    await ph.walkTo(420, 45);
+    expect(ph.warnings, contains(GuideSignal.offTrail));
+  });
+
+  test('came down unrecorded, then on to peak 2: not led over peak 1',
+      () async {
+    await ph.walkTo(600, 0);
+    await ph.stop();
+    await ph.walkTo(250, 0);
+    await ph.resume(back: false);
+    await ph.walkTo(250, 300);
+    expect(ph.rec.home.alongM, closeTo(550, 15));
+    expect(ph.rec.home.line.any((p) => p.gap), isFalse);
+  });
+
+  test('Take me back far from where it was stopped', () async {
+    await ph.walkTo(400, 0);
+    await ph.stop();
+    await ph.walkTo(400, 60);
+    await ph.resume(back: true);
+    expect(ph.app.guidingHome, isTrue);
+    await ph.walkTo(400, 0);
+    await ph.walkTo(0, 0);
+    await ph.settle();
+    expect(ph.rec.state, RecState.stopped);
+    expect(ph.rec.points.where((p) => p.gap).length, 1);
+    expect(legDistance(ph.rec.points, ph.rec.legs, back: false),
+        closeTo(400, 15));
+  });
+
+  test('deleted from the Library while walking on: can be saved again',
+      () async {
+    await ph.walkTo(200, 0);
+    await ph.stop();
+    final cat = (await repo.categories()).first.id;
+    final id =
+        await repo.save(name: 'x', categoryId: cat, points: ph.rec.points);
+    ph.rec.markSaved(id, ph.rec.points.length);
+    await ph.resume(back: false);
+    await ph.walkTo(300, 0);
+    await repo.delete(id);
+    await ph.stop();
+    await ph.settle();
+    expect(ph.rec.savedId, isNull);
+    expect(await repo.list(), isEmpty);
+    expect((await TrackStore(dir).loadLatest())!.savedId, isNull);
+  });
+
+  test('the next day it is another journey', () async {
+    await ph.walkTo(200, 0);
+    await ph.stop();
+    ph.later = const Duration(hours: 15);
+    expect(ph.rec.canResume, isTrue);
+    ph.later = const Duration(hours: 17);
+    expect(ph.rec.canResume, isFalse);
+    ph.rec.resume(back: false);
+    expect(ph.rec.state, RecState.stopped);
+  });
+
+  test('Stop, Continue and Stop straight after each other', () async {
+    await ph.walkTo(200, 0);
+    final first = ph.rec.stop();
+    await Future<void>.delayed(Duration.zero);
+    ph.rec.resume(back: false);
+    await first;
+    expect(ph.rec.state, RecState.recording);
+    await ph.walkTo(260, 0);
+    await ph.stop();
+    final s = (await TrackStore(dir).loadLatest())!;
+    expect(s.finished, isTrue);
+    expect(trailDistance(s.points), closeTo(260, 12));
   });
 
   test('a new recording starts with one part', () async {

@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'core/geo.dart';
 import 'services/app_settings.dart';
 import 'services/gps_monitor.dart';
+import 'services/ground_altitude.dart';
 import 'services/heading_service.dart';
 import 'services/journey_repo.dart';
 import 'services/location_service.dart';
@@ -28,6 +29,42 @@ class AppServices {
            follower ??
            TrailFollower(positions: () => const Stream<TrackPoint>.empty()) {
     this.follower.addListener(_stopWhenHome);
+    recorder.addListener(_updateSaved);
+    _updateSaved();
+  }
+
+  bool _updating = false;
+
+  /// Saved, then walked on: once stopped, the journey in the Library gets the
+  /// rest too, instead of a second journey next to it.
+  Future<void> _updateSaved() async {
+    final id = recorder.savedId;
+    if (_updating ||
+        id == null ||
+        recorder.state != RecState.stopped ||
+        !recorder.changedSinceSaved) {
+      return;
+    }
+    _updating = true;
+    var done = false;
+    try {
+      final points = recorder.points;
+      final there = await repo.replaceTrail(id, points, recorder.legs);
+      if (recorder.savedId == id) {
+        // Deleted from the Library meanwhile: it can be saved again.
+        recorder.markSaved(there ? id : null, points.length);
+      }
+      await correctSavedAltitudes(this);
+      notifyJourneysChanged();
+      done = true;
+    } catch (e) {
+      // Nothing is lost: tried again at the next start.
+      debugPrint('[save] update failed: $e');
+    } finally {
+      _updating = false;
+    }
+    // Walked on and stopped again in the meantime.
+    if (done) await _updateSaved();
   }
 
   /// Back at the start: the journey is complete, so the drive home is not
@@ -57,10 +94,11 @@ class AppServices {
     final h = recorder.home;
     if (h.line.length < 2) return;
     await follower.start(
-        trail: h.line,
-        title: 'Back to start',
-        alongM: h.alongM,
-        underWay: recorder.underWayBack);
+      trail: h.line,
+      title: 'Back to start',
+      alongM: h.alongM,
+      underWay: recorder.underWayBack,
+    );
   }
 
   final Recorder recorder;

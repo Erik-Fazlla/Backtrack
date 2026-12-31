@@ -119,27 +119,49 @@ class _RecordScreenState extends State<RecordScreen> {
     super.dispose();
   }
 
-  Future<void> _start() async {
+  /// Location on and allowed; otherwise says what is wrong.
+  Future<bool> _locationReady() async {
     final loc = widget.location;
     if (loc != null) {
       final r = await loc.ensureReady();
+      if (!mounted) return false;
       if (r != LocationReadiness.ready) {
         setState(
           () => _problem = switch (r) {
             LocationReadiness.serviceOff =>
-              'Location is turned off. Turn it on to record.',
+              'Location is turned off. Turn it on and try again.',
             LocationReadiness.deniedForever =>
               'Location permission is blocked. Allow it in app settings.',
             _ => 'Backtrack needs location permission to record.',
           },
         );
-        return;
+        return false;
       }
     }
-    setState(() {
-      _problem = null;
-      _savedId = null;
-    });
+    if (_problem != null) setState(() => _problem = null);
+    return true;
+  }
+
+  /// One tap at a time: two would open the GPS twice.
+  bool _busy = false;
+  Future<void> _once(Future<void> Function() f) async {
+    if (_busy) return;
+    _busy = true;
+    try {
+      await f();
+    } finally {
+      _busy = false;
+    }
+  }
+
+  Future<void> _start() => _once(() async {
+    if (rec.state == RecState.stopped &&
+        rec.points.length >= 2 &&
+        _savedId == null &&
+        !await _confirmNew()) {
+      return;
+    }
+    if (!await _locationReady()) return;
     // Hand over from the warm-up: if it was green the GPS has settled, so
     // record from the first fix; its readings go into the GPS log.
     final gps = widget.services?.gps;
@@ -147,6 +169,38 @@ class _RecordScreenState extends State<RecordScreen> {
     final prelude = gps?.recent ?? const <TrackPoint>[];
     await gps?.stop();
     await rec.start(gpsReady: ready, prelude: prelude);
+  });
+
+  Future<bool> _confirmNew() async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('Start a new journey?'),
+          content: const Text('The last one is not saved and will be lost.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              key: const Key('confirm_new'),
+              onPressed: () => Navigator.pop(c, true),
+              child: const Text('Start new'),
+            ),
+          ],
+        ),
+      ) ??
+      false;
+
+  /// Go on with the stopped journey. False when the GPS is not available.
+  Future<bool> _resume({required bool back}) async {
+    if (!await _locationReady()) return false;
+    // The app has one GPS stream: let go of the warm-up first.
+    final gps = widget.services?.gps;
+    final ready = gps?.signal == GpsSignal.ready;
+    await gps?.stop();
+    rec.resume(back: back, gpsReady: ready);
+    return true;
   }
 
   Future<void> _shareLog() async {
@@ -240,7 +294,7 @@ class _RecordScreenState extends State<RecordScreen> {
   }
 
   /// Id of the journey saved from the current recording (null = not saved).
-  int? _savedId;
+  int? get _savedId => rec.savedId;
 
   Future<void> _save() async {
     final svc = widget.services;
@@ -253,16 +307,17 @@ class _RecordScreenState extends State<RecordScreen> {
       defaultName: 'Journey · ${formatDate(rec.points.first.time)}',
     );
     if (choice == null) return;
+    final points = rec.points;
     final id = await svc.repo.save(
       name: choice.name,
       categoryId: choice.categoryId,
-      points: rec.points,
+      points: points,
       legs: rec.legs,
     );
+    rec.markSaved(id, points.length);
     await correctSavedAltitudes(svc);
     svc.notifyJourneysChanged();
     if (!mounted) return;
-    setState(() => _savedId = id);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
@@ -272,25 +327,29 @@ class _RecordScreenState extends State<RecordScreen> {
     );
   }
 
-  void _takeMeBack() {
+  Future<void> _takeMeBack() => _once(() async {
     final svc = widget.services;
     if (svc == null || rec.points.length < 2) return;
-    // While recording, the way back is recorded too.
+    // The way back is recorded too, also after Stop.
+    if (rec.canResume && !await _resume(back: true)) return;
+    if (!mounted) return;
     rec.turnTo(back: true);
     final home = rec.home;
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => FollowScreen(
-          services: svc,
-          trail: home.line,
-          title: 'Back to start',
-          alongM: home.alongM,
-          color: TrailView.outColor,
+    unawaited(
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => FollowScreen(
+            services: svc,
+            trail: home.line,
+            title: 'Back to start',
+            alongM: home.alongM,
+            color: TrailView.outColor,
+          ),
         ),
       ),
     );
-  }
+  });
 
   Future<void> _confirmStop() async {
     final ok = await showDialog<bool>(
@@ -299,8 +358,8 @@ class _RecordScreenState extends State<RecordScreen> {
         title: const Text('Stop recording?'),
         content: Text(
           rec.goingBack
-              ? 'Guiding stops too. You can save the journey.'
-              : 'To record the way back as well, press Take me back instead.',
+              ? 'Guiding stops too. You can save the journey, or go on with it later.'
+              : 'You can go on later with Take me back or Continue.',
         ),
         actions: [
           TextButton(
@@ -507,9 +566,64 @@ class _RecordScreenState extends State<RecordScreen> {
         : _takeMeBackButton(height: 64),
   );
 
-  /// Take me back / Save and the main Record / Stop button.
+  /// The small buttons after Stop.
+  Widget _small(
+    Key key,
+    IconData icon,
+    String label,
+    VoidCallback? onTap, {
+    int flex = 3,
+  }) => Expanded(
+    flex: flex,
+    child: SizedBox(
+      height: 48,
+      child: FilledButton.tonalIcon(
+        key: key,
+        onPressed: onTap,
+        icon: Icon(icon, size: 20),
+        label: Text(label, maxLines: 1, softWrap: false),
+        style: FilledButton.styleFrom(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+        ),
+      ),
+    ),
+  );
+
+  Widget _saveButton() => _small(
+    const Key('save_journey'),
+    _savedId == null ? Icons.bookmark_add_outlined : Icons.check,
+    _savedId == null ? 'Save' : 'Saved',
+    _savedId == null ? _save : null,
+  );
+
+  /// Stopped, and the journey may go on: Stop was only a pause.
+  Widget _pausedActions() => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      SizedBox(width: double.infinity, child: _takeMeBackButton()),
+      const SizedBox(height: 8),
+      Row(
+        children: [
+          _small(
+            const Key('continue_recording'),
+            Icons.play_arrow,
+            'Continue',
+            () => _once(() async => _resume(back: false)),
+            flex: 4,
+          ),
+          const SizedBox(width: 8),
+          _saveButton(),
+          const SizedBox(width: 8),
+          _small(const Key('record'), Icons.add, 'New', _start),
+        ],
+      ),
+    ],
+  );
+
+  /// What you can do now.
   Widget _actions(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    if (_hasStoppedActions && rec.canResume) return _pausedActions();
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -519,24 +633,10 @@ class _RecordScreenState extends State<RecordScreen> {
             child: Row(
               children: [
                 if (!rec.isBackAtStart) ...[
-                  Expanded(child: _takeMeBackButton()),
+                  Expanded(child: _takeMeBackButton(height: 48)),
                   const SizedBox(width: 12),
                 ],
-                Expanded(
-                  child: SizedBox(
-                    height: 56,
-                    child: FilledButton.tonalIcon(
-                      key: const Key('save_journey'),
-                      onPressed: _savedId == null ? _save : null,
-                      icon: Icon(
-                        _savedId == null
-                            ? Icons.bookmark_add_outlined
-                            : Icons.check,
-                      ),
-                      label: Text(_savedId == null ? 'Save' : 'Saved'),
-                    ),
-                  ),
-                ),
+                _saveButton(),
               ],
             ),
           ),

@@ -59,7 +59,7 @@ Future<bool> confirmStopAll(BuildContext context) async =>
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('Stop guiding and recording?'),
-        content: const Text('You can save the journey as it is now.'),
+        content: const Text('You can save the journey, or go on with it later.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(c, false),

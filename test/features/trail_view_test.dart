@@ -87,6 +87,18 @@ void main() {
     expect(line(1).first, line(0).last);
   });
 
+  test('what was not recorded is a separate, dashed line', () {
+    final pts = [for (var i = 0; i < 6; i++) p(38 + i * 0.001, 23)];
+    pts[3] = pts[3].afterGap();
+    final f = routeGeoJson(pts, RouteLeg.single,
+        out: '#00f', back: '#0f0', width: 6, twoWay: false)['features'] as List;
+    List lines(int i) =>
+        ((f[i] as Map)['geometry'] as Map)['coordinates'] as List;
+    expect(lines(0).map((l) => (l as List).length), [3, 3]);
+    expect(((f[1] as Map)['properties'] as Map)['gap'], isTrue);
+    expect(lines(1).single, [lonLat(pts[2]), lonLat(pts[3])]);
+  });
+
   test('altitude chart in parts has no gaps', () {
     final prof = [
       for (var i = 0; i <= 10; i++) ProfilePoint(i * 100.0, 50.0 + i)

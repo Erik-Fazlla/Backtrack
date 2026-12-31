@@ -123,6 +123,70 @@ class Recorder extends ChangeNotifier {
   Object? _error;
   Object? get error => _error;
 
+  /// The journey in the Library made from this recording (null = not saved).
+  int? get savedId => _savedId;
+  int? _savedId;
+  int _savedCount = 0;
+
+  /// Walked on since it was saved.
+  bool get changedSinceSaved =>
+      _savedId != null && _points.length != _savedCount;
+
+  void markSaved(int? id, int count) {
+    _savedId = id;
+    _savedCount = count;
+    _writes = _writes.then((_) => store.appendSaved(id, count));
+    notifyListeners();
+  }
+
+  /// Later than this it is another trip, not the same journey.
+  static const _sameJourney = Duration(hours: 16);
+
+  /// Stopped, but the journey is not over: it can go on where you are.
+  bool get canResume =>
+      _state == RecState.stopped &&
+      _points.length >= 2 &&
+      !isBackAtStart &&
+      _now().difference(_points.last.time) < _sameJourney;
+
+  /// Go on with the same journey after Stop: home ([back]) or further.
+  void resume({required bool back, bool gpsReady = false}) {
+    if (!canResume) return;
+    _writes = _writes.then((_) => store.reopen());
+    _resetGps();
+    // You may be walking already: do not wait for you to stand still.
+    _firstWarmupFix = DateTime.utc(2000);
+    if (gpsReady) _warmup.markReady();
+    _resumed = true;
+    _state = RecState.recording;
+    _listen();
+    turnTo(back: back);
+    notifyListeners();
+  }
+
+  /// Nothing saved since recording went on: the next point may be far from
+  /// the last one.
+  bool _resumed = false;
+
+  TrackPoint _markGap(TrackPoint p) =>
+      _resumed && _points.isNotEmpty && distanceBetween(_points.last, p) > gapM
+          ? p.afterGap()
+          : p;
+
+  void _resetGps() {
+    _homeLine = null;
+    _latest = null;
+    _lastGood = null;
+    _moving = false;
+    _recent.clear();
+    _filter.reset();
+    _smoother.reset();
+    _warmup.reset();
+    _looseWarmup.reset();
+    _firstWarmupFix = null;
+    _firstStart = null;
+  }
+
   /// [gpsReady]: the warm-up indicator was already green, so the GPS has
   /// settled; record from the first fix. [prelude]: fixes seen while
   /// warming up, written to the raw GPS log for diagnosis.
@@ -130,18 +194,21 @@ class Recorder extends ChangeNotifier {
       {bool gpsReady = false, List<TrackPoint> prelude = const []}) async {
     _points.clear();
     _legs = RouteLeg.single;
-    _homeLine = null;
-    _lastGood = null;
-    _recent.clear();
+    _resetGps();
     _distanceM = 0;
-    _filter.reset();
-    _smoother.reset();
-    _warmup.reset();
-    _looseWarmup.reset();
-    _firstWarmupFix = null;
-    _firstStart = null;
+    _resumed = false;
+    _savedId = null;
+    _savedCount = 0;
     if (gpsReady) _warmup.markReady();
     _startedAt = _now();
+    // Late writes belong to the last session, and a failed one there must not
+    // stop this one from being kept.
+    try {
+      await _writes;
+    } catch (e) {
+      debugPrint('[rec] earlier write failed: $e');
+      _writes = Future.value();
+    }
     await store.startSession(_startedAt!,
         meta: sessionMeta?.call(), prelude: prelude);
     _state = RecState.waitingForFix;
@@ -158,6 +225,9 @@ class Recorder extends ChangeNotifier {
       ..clear()
       ..addAll(s.points);
     _legs = s.legs;
+    _savedId = s.savedId;
+    _savedCount = s.savedCount;
+    store.last = s.file;
     _homeLine = null;
     _distanceM = trailDistance(_points);
     _startedAt = _points.first.time;
@@ -173,6 +243,8 @@ class Recorder extends ChangeNotifier {
       return false;
     }
     store.resume(s.file);
+    // You may have walked on while the app was closed.
+    _resumed = true;
     // Already had a settled fix before the restart: no warm-up needed.
     _warmup.markReady();
     _state = RecState.recording;
@@ -218,7 +290,7 @@ class Recorder extends ChangeNotifier {
     if (_state != RecState.waitingForFix && _state != RecState.recording) {
       return;
     }
-    _latest = p;
+    _latest = _markGap(p);
     _writes = _writes.then((_) => store.appendRaw(p)); // diagnosis log
 
     // 0. wait until the GPS has settled (no lines drawn while it converges)
@@ -261,13 +333,14 @@ class Recorder extends ChangeNotifier {
         return;
       }
       // 3. smooth jitter
-      final s = _smoother.update(p);
+      final s = _markGap(_smoother.update(p));
       _latest = s;
       _lastGood = s;
       // 4. save only after real movement
       if (last == null || distanceBetween(last, s) >= minSpacingM) {
-        if (last != null) _distanceM += distanceBetween(last, s);
+        if (last != null && !s.gap) _distanceM += distanceBetween(last, s);
         _points.add(s);
+        _resumed = false;
         if (last == null) {
           _firstStart = s;
           _startSeen = p.time;
@@ -362,9 +435,11 @@ class Recorder extends ChangeNotifier {
     }
     _lastGood = null;
     _state = RecState.stopped;
+    // In line with the points, so going on again can follow at any time.
+    final done = _writes = _writes.then((_) => store.finish());
+    _stopping = false;
     notifyListeners(); // UI flips at once; disk work follows
-    await _writes;
-    await store.finish();
+    await done;
   }
 
   @override

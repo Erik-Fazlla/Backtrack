@@ -200,6 +200,10 @@ class _FollowScreenState extends State<FollowScreen> {
       return 'Wrong way: you are walking away from the '
           '${_f.towardStart ? 'start' : 'end'}.';
     }
+    if (_f.unrecorded) {
+      return 'This part was not recorded. The arrow points to where your '
+          'trail goes on: choose a safe way.';
+    }
     return null;
   }
 

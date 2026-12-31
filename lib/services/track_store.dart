@@ -8,10 +8,20 @@ class StoredSession {
   StoredSession(this.points,
       {required this.finished,
       required this.file,
-      this.legs = RouteLeg.single});
+      this.legs = RouteLeg.single,
+      this.resumed = false,
+      this.savedId,
+      this.savedCount = 0});
   final List<TrackPoint> points;
   final List<RouteLeg> legs;
   final bool finished;
+
+  /// Recording had gone on, but no point was saved since.
+  final bool resumed;
+
+  /// The journey in the Library, and how many points it was saved with.
+  final int? savedId;
+  final int savedCount;
   final File file;
 }
 
@@ -24,6 +34,9 @@ class TrackStore {
   final Directory dir;
   File? _current;
   File? _raw;
+
+  /// The session shown now, also after it was finished.
+  File? last;
 
   static String _stamp(DateTime t) {
     final u = t.toUtc();
@@ -38,6 +51,7 @@ class TrackStore {
     await dir.create(recursive: true);
     _current = File('${dir.path}/session_${_stamp(start)}.jsonl');
     _raw = File('${dir.path}/raw_${_stamp(start)}.jsonl');
+    last = _current;
     await _current!.writeAsString('', flush: true);
     // First raw line says how it was recorded, then the warm-up fixes seen
     // before Record (marked "pre" so replays skip them).
@@ -89,6 +103,23 @@ class TrackStore {
         mode: FileMode.append, flush: true);
   }
 
+  /// Go on with the finished session.
+  Future<void> reopen() async {
+    final f = last;
+    if (f == null) return;
+    resume(f);
+    await f.writeAsString('${jsonEncode({'resume': true})}\n',
+        mode: FileMode.append, flush: true);
+  }
+
+  /// In the Library as journey [id] with the first [count] points.
+  Future<void> appendSaved(int? id, int count) async {
+    final f = last;
+    if (f == null) return;
+    await f.writeAsString('${jsonEncode({'saved': id, 'n': count})}\n',
+        mode: FileMode.append, flush: true);
+  }
+
   Future<void> finish() async {
     final f = _current;
     if (f == null) return;
@@ -112,30 +143,45 @@ class TrackStore {
     final file = files.last;
     final points = <TrackPoint>[];
     var legs = RouteLeg.single;
-    var finished = false;
+    var finished = false, resumed = false;
+    int? savedId;
+    var savedCount = 0;
     for (final line in await file.readAsLines()) {
       if (line.trim().isEmpty) continue;
       try {
         final j = jsonDecode(line) as Map<String, Object?>;
         if (j['end'] == true) {
           finished = true;
+        } else if (j['resume'] == true) {
+          finished = false;
+          resumed = true;
+        } else if (j.containsKey('saved')) {
+          savedId = j['saved'] as int?;
+          savedCount = j['n'] as int;
         } else if (j['start'] case final Map<String, Object?> s) {
           if (points.length == 1) points[0] = TrackPoint.fromJson(s);
         } else if (j['back'] case final bool back) {
           legs = turn(legs, back: back, count: points.length);
         } else {
           points.add(TrackPoint.fromJson(j));
+          resumed = false;
         }
       } on FormatException {
         // torn line from a kill mid-write: skip it
       }
     }
-    return StoredSession(points, finished: finished, file: file, legs: legs);
+    return StoredSession(points,
+        finished: finished,
+        file: file,
+        legs: legs,
+        resumed: resumed,
+        savedId: savedId,
+        savedCount: savedCount);
   }
 
   /// Continue appending to an unfinished session after a restart.
   void resume(File file) {
-    _current = file;
+    _current = last = file;
     _raw = File(file.path.replaceFirst('session_', 'raw_'));
   }
 }

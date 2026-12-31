@@ -96,7 +96,27 @@ Map<String, dynamic> routeGeoJson(
               ],
             },
           },
+      // Not recorded: dashed, so it does not look like a path to follow.
+      if (gapLines(points) case final gaps when gaps.isNotEmpty)
+        {
+          'type': 'Feature',
+          'properties': {
+            'gap': true,
+            'color': gapColor,
+            'width': width * 0.6,
+            'edge': width + 1,
+            'offset': 0,
+          },
+          'geometry': {
+            'type': 'MultiLineString',
+            'coordinates': [
+              for (final g in gaps) [for (final p in g) lonLat(p)],
+            ],
+          },
+        },
     ]);
+
+const gapColor = '#34495E';
 
 Map<String, dynamic> pointFeature(
         TrackPoint p, Map<String, dynamic> properties) =>

@@ -6,6 +6,9 @@ enum GuideSignal {
   drifting,
   offTrail,
   wrongWay,
+
+  /// Reached a part of the trail that was not recorded.
+  unrecorded,
   backOnTrail,
   gpsLost,
   gpsBack,
@@ -57,6 +60,10 @@ String compassPoint(double deg) => _compass[((deg % 360) / 45).round() % 8];
         'You are walking away from the ${towardStart ? 'start' : 'end'}. '
             'Tap for the arrow.',
       ),
+    GuideSignal.unrecorded => (
+        'This part was not recorded',
+        'The arrow points to where your trail goes on. Choose a safe way.',
+      ),
     GuideSignal.gpsLost => gpsOff
         ? ('Location is off', 'Turn it on and open Backtrack to keep guiding.')
         : ('No GPS signal', 'Backtrack cannot warn you until it is back.'),
@@ -74,7 +81,9 @@ String compassPoint(double deg) => _compass[((deg % 360) / 45).round() % 8];
 /// [wait, buzz, wait, buzz, ...] in ms. Each one feels different in a pocket.
 /// The motor already runs at full power, so stronger means longer.
 List<int> guideBuzz(GuideSignal s) => switch (s) {
-      GuideSignal.drifting => const [0, 900, 150, 900],
+      GuideSignal.drifting ||
+      GuideSignal.unrecorded =>
+        const [0, 900, 150, 900],
       // Start plays the real warning once, so you know what to expect.
       GuideSignal.started ||
       GuideSignal.offTrail =>
@@ -100,7 +109,10 @@ int guideSound(GuideSignal s) => switch (s) {
       GuideSignal.gpsLost =>
         4000,
       // Start lets you hear that the alarm volume is up.
-      GuideSignal.drifting || GuideSignal.started => 1500,
+      GuideSignal.drifting ||
+      GuideSignal.unrecorded ||
+      GuideSignal.started =>
+        1500,
       GuideSignal.backOnTrail ||
       GuideSignal.gpsBack ||
       GuideSignal.arrived =>

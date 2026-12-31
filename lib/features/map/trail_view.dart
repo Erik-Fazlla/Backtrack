@@ -358,8 +358,21 @@ class _TrailViewState extends State<TrailView> {
                 lineCap: 'round',
                 lineJoin: 'round',
               ),
+              filter: edge ? null : ['!', ['has', 'gap']],
               enableInteraction: false);
         }
+      }
+      for (final s in [_trail, _tail]) {
+        await map.addLineLayer(
+            s,
+            '$s-gap',
+            const LineLayerProperties(
+              lineColor: ['get', 'color'],
+              lineWidth: ['get', 'width'],
+              lineDasharray: [1.5, 1.5],
+            ),
+            filter: ['has', 'gap'],
+            enableInteraction: false);
       }
       await map.addLineLayer(
           _steps,

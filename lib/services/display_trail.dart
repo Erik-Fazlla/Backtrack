@@ -14,11 +14,21 @@ Future<List<TrackPoint>> displayTrail(
   final on = services.settings?.snapToPaths ?? false;
   final region = services.maps?.active;
   if (!on || region == null || points.length < 2) return points;
+  // What was not recorded must not be drawn along a path.
+  final parts = splitAtGaps(points);
+  if (parts.length > 1) {
+    return [
+      for (final part in parts) ...await displayTrail(services, part),
+    ];
+  }
   PathSource? src;
   try {
     src = await PathSource.open(region.path);
     final lines = await src.around(points);
-    return snapToPaths(points, lines);
+    final shown = snapToPaths(points, lines);
+    return points.first.gap
+        ? [shown.first.afterGap(), ...shown.skip(1)]
+        : shown;
   } catch (e) {
     debugPrint('[snap] failed, showing recorded trail: $e');
     return points;

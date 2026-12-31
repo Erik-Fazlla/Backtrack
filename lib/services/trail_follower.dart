@@ -115,13 +115,39 @@ class TrailFollower extends ChangeNotifier {
   TrailPosition? get pos => _pos;
   bool get offTrail => _alarm.offTrail && _pos != null && !_arrived;
   bool get wrongWay => _alarm.wrongWay && !_arrived;
+  /// The unrecorded part you are crossing.
+  ({double fromM, double toM})? _gap;
+  final _gapsTold = <double>{};
+  bool get unrecorded => _gap != null && _active;
+
+  /// How far off the straight guess is still fine: a real path bends.
+  double get _gapSlackM => switch (_gap) {
+        final g? => (g.toM - g.fromM) / 2,
+        null => 0,
+      };
+
+  void _crossGap(TrailGuide guide, TrailPosition pos) {
+    // Nearer to the recorded trail its own, stricter limits count again.
+    final gap = _gap = guide.gapAt(pos.alongM);
+    if (gap != null && _gapsTold.add(gap.fromM)) _tell(GuideSignal.unrecorded);
+  }
+
+  /// Across an unrecorded part: straight to where the trail goes on.
+  TrackPoint? _gapAim(TrackPoint me, TrailPosition pos, TrailGuide guide) {
+    final g = _gap;
+    if (g == null || pos.alongM < g.fromM || pos.alongM > g.toM) return null;
+    final far = guide.pointAtAlong(_towardStart ? g.fromM : g.toM);
+    return distanceBetween(me, far) < 20 ? null : far;
+  }
+
   /// Where the arrow points, or null (no position yet).
   TrackPoint? get aim {
     final me = _me, pos = _pos, guide = _guide;
     if (me == null || pos == null || guide == null) return null;
     return goingBackSteps
         ? _steps.aim(me)
-        : guide.aimPoint(pos, towardStart: _towardStart);
+        : _gapAim(me, pos, guide) ??
+            guide.aimPoint(pos, towardStart: _towardStart);
   }
 
   /// Off the trail and led back the way you came.
@@ -180,6 +206,8 @@ class TrailFollower extends ChangeNotifier {
     _smoother = PositionSmoother();
     _walking = WalkingDirection();
     _steps.clear();
+    _gap = null;
+    _gapsTold.clear();
     _me = null;
     _pos = null;
     _startPos = alongM == null ? null : _guide!.at(alongM);
@@ -275,6 +303,7 @@ class TrailFollower extends ChangeNotifier {
     _me = me;
     _pos = pos;
     _walking.add(raw);
+    _crossGap(guide, pos);
     pos.offTrailM <= TrailAlarm.clearM
         ? _steps.onTrail(guide.pointAtAlong(pos.alongM), me)
         : _steps.offTrail(me, pos.offTrailM);
@@ -288,6 +317,7 @@ class TrailFollower extends ChangeNotifier {
           ...raw.toJson(),
           'off': _round(pos.offTrailM),
           'left': _round(remaining),
+          if (_gap != null) 'gap': true,
           ..._logDirection(me),
         });
 
@@ -304,12 +334,19 @@ class TrailFollower extends ChangeNotifier {
     }
 
     final wasOff = _alarm.offTrail;
+    final slack = _gapSlackM;
+    // Where you are along a guessed line says nothing about your direction.
+    final guessed = switch (_gap) {
+      final g? when pos.alongM > g.fromM && pos.alongM < g.toM =>
+        _towardStart ? g.fromM : guide.lengthM - g.toM,
+      _ => null,
+    };
     final warning = _alarm.update(
-      offTrailM: pos.offTrailM,
-      nearestM: guide.locate(me).offTrailM,
+      offTrailM: math.max(0, pos.offTrailM - slack),
+      nearestM: math.max(0, guide.locate(me).offTrailM - slack),
       accuracyM: me.accuracyM,
-      remainingM: remaining,
-      shortestM:
+      remainingM: guessed ?? remaining,
+      shortestM: guessed ??
           guide.shortestRemainingM(me, pos, towardStart: _towardStart),
       time: me.time,
     );
@@ -445,7 +482,9 @@ class TrailFollower extends ChangeNotifier {
   void _tell(GuideSignal s) {
     // Hovering beside the trail says nothing about the direction.
     if (_ringing == GuideSignal.wrongWay &&
-        (s == GuideSignal.drifting || s == GuideSignal.backOnTrail)) {
+        (s == GuideSignal.drifting ||
+            s == GuideSignal.unrecorded ||
+            s == GuideSignal.backOnTrail)) {
       return;
     }
     if (s == GuideSignal.offTrail) _wrongFarM = null;

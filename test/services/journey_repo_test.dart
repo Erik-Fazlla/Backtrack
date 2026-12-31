@@ -156,6 +156,16 @@ void main() {
     expect(await repo.legs(id), RouteLeg.single);
   });
 
+  test('parts that were not recorded stay marked', () async {
+    final id = await repo.save(name: 'g', categoryId: 1, points: [
+      for (final (i, p) in walk(500).indexed) i == 50 ? p.afterGap() : p,
+    ]);
+    final p = await repo.points(id);
+    expect([for (final (i, x) in p.indexed) if (x.gap) i], [50]);
+    expect((await repo.journey(id))!.distanceM, closeTo(495, 1));
+    expect(await repo.replaceTrail(id + 1, p, RouteLeg.single), isFalse);
+  });
+
   test('a version 3 database is copied and keeps everything', () async {
     final dir = Directory.systemTemp.createTempSync('bt_db3');
     addTearDown(() => dir.deleteSync(recursive: true));
@@ -169,6 +179,7 @@ void main() {
     await r.close();
     final raw = await databaseFactoryFfi.openDatabase(path);
     await raw.execute('DROP TABLE legs');
+    await raw.execute('ALTER TABLE points DROP COLUMN gap');
     await raw.setVersion(3);
     await raw.close();
 
@@ -197,6 +208,7 @@ void main() {
     await raw.update('journeys', {'gain_m': 216.0, 'max_alt_m': 275.0});
     await raw.execute('ALTER TABLE journeys DROP COLUMN ground');
     await raw.execute('DROP TABLE legs');
+    await raw.execute('ALTER TABLE points DROP COLUMN gap');
     await raw.setVersion(1);
     await raw.close();
 

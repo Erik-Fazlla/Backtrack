@@ -54,6 +54,23 @@ class TrailGuide {
 
   double get lengthM => _cum.last;
 
+  /// Parts of the trail that were not recorded, in metres from its start. The
+  /// straight line there is only a guess.
+  late final List<({double fromM, double toM})> gaps = [
+    for (var i = 1; i < trail.length; i++)
+      if (trail[i].gap) (fromM: _cum[i - 1], toM: _cum[i]),
+  ];
+
+  /// The unrecorded part you are in, or at either end of.
+  ({double fromM, double toM})? gapAt(double alongM) {
+    for (final g in gaps) {
+      if (alongM >= g.fromM - _gapEndM && alongM <= g.toM + _gapEndM) return g;
+    }
+    return null;
+  }
+
+  static const _gapEndM = 20.0;
+
   /// Your nearest spot on the trail.
   ///
   /// [near]: where you were a moment ago. A trail often passes the same place

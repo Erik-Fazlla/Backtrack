@@ -136,7 +136,8 @@ class _JourneyDetailScreenState extends State<JourneyDetailScreen> {
           builder: (_) => FollowScreen(
             services: widget.services,
             // In parts: the direct way, not every step there and back.
-            trail: _legs.length > 1 ? wayHome(_pts, _legs).line : _pts,
+            trail: _legs.length > 1 || _pts.any((p) => p.gap)
+                ? wayHome(_pts, _legs).line : _pts,
             title: _j!.name,
             color: colorOf(_cat?.color ?? 0xFFFF6B00),
             towardStart: towardStart,

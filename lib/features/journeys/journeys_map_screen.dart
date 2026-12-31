@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
 import '../../app_services.dart';
+import '../../core/route.dart';
 import '../../services/app_settings.dart';
 import '../../services/journey_repo.dart';
 import '../map/engine_style.dart';
@@ -23,9 +24,12 @@ class JourneysMapScreen extends StatefulWidget {
 }
 
 class _Track {
-  _Track(this.journey, this.points);
+  _Track(this.journey, this.parts);
   final Journey journey;
-  final List<LatLng> points;
+
+  /// The trail, cut where it was not recorded.
+  final List<List<LatLng>> parts;
+  late final points = [for (final p in parts) ...p];
 }
 
 @visibleForTesting
@@ -92,10 +96,13 @@ class JourneysMapScreenState extends State<JourneysMapScreen> {
       // Thin out long trails: plenty for drawing many lines at once.
       final step = (pts.length / 2000).ceil().clamp(1, 1 << 30);
       tracks.add(_Track(j, [
-        for (var i = 0; i < pts.length; i += step)
-          LatLng(pts[i].lat, pts[i].lon),
-        if (pts.isNotEmpty && (pts.length - 1) % step != 0)
-          LatLng(pts.last.lat, pts.last.lon),
+        for (final part in splitAtGaps(pts))
+          [
+            for (var i = 0; i < part.length; i += step)
+              LatLng(part[i].lat, part[i].lon),
+            if (part.isNotEmpty && (part.length - 1) % step != 0)
+              LatLng(part.last.lat, part.last.lon),
+          ],
       ]));
     }
     // A newer load (quick filter taps) has taken over.
@@ -128,9 +135,11 @@ class JourneysMapScreenState extends State<JourneysMapScreen> {
                   'color': _hex(_colorOf(t.journey)),
                 },
                 'geometry': {
-                  'type': 'LineString',
+                  'type': 'MultiLineString',
                   'coordinates': [
-                    for (final p in t.points) [p.longitude, p.latitude]
+                    for (final part in t.parts)
+                      if (part.length >= 2)
+                        [for (final p in part) [p.longitude, p.latitude]],
                   ],
                 },
               },
