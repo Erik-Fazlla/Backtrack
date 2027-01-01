@@ -14,6 +14,7 @@ import '../journeys/format.dart';
 import '../journeys/save_journey_sheet.dart';
 import '../../core/map_region.dart';
 import '../../core/route.dart';
+import '../../look.dart';
 import '../../services/app_settings.dart';
 import '../../services/display_trail.dart';
 import '../../services/gps_monitor.dart';
@@ -21,6 +22,7 @@ import '../../services/location_service.dart';
 import '../../services/ground_altitude.dart';
 import '../../services/offline_maps.dart';
 import '../../services/recorder.dart';
+import '../map/map_button.dart';
 import '../map/report_height.dart';
 import '../map/trail_view.dart';
 import 'trail_map.dart';
@@ -252,7 +254,7 @@ class _RecordScreenState extends State<RecordScreen> {
               24 + MediaQuery.paddingOf(c).bottom,
             ),
             children: [
-              const _SheetTitle('Map style'),
+              const _SheetTitle('Colours (Light for strong sun)'),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: SegmentedButton<MapStyle>(
@@ -462,12 +464,11 @@ class _RecordScreenState extends State<RecordScreen> {
 
   /// The map with its overlays (GPS pill, hint, full-screen toggle).
   Widget _mapStack(BuildContext context, {required bool full}) {
-    final cs = Theme.of(context).colorScheme;
     final pts = rec.points;
     final safe = MediaQuery.paddingOf(context);
     final topInset = full ? safe.top + 8 : 12.0;
     // Full screen has share / settings in the top row; messages go below it.
-    final infoTop = full ? topInset + 52 : topInset;
+    final infoTop = full ? topInset + 60 : topInset;
     final svc = widget.services;
     return Stack(
       children: [
@@ -490,7 +491,7 @@ class _RecordScreenState extends State<RecordScreen> {
               maps: widget.maps,
               settings: widget.settings,
               heading: svc?.heading,
-              controlsTop: topInset + 52,
+              controlsTop: topInset + 60,
               controlsBottom: full ? safe.bottom + 12 + _panelHeight + 12 : 12,
             ),
           ),
@@ -500,7 +501,7 @@ class _RecordScreenState extends State<RecordScreen> {
           Positioned(
             right: 12,
             top: topInset,
-            child: _RoundButton(
+            child: MapButton(
               key: const Key('full_map_toggle'),
               icon: full ? Icons.close_fullscreen : Icons.open_in_full,
               tooltip: full ? 'Exit full screen' : 'Full-screen map',
@@ -509,7 +510,7 @@ class _RecordScreenState extends State<RecordScreen> {
           ),
         Positioned(
           left: 12,
-          right: 64,
+          right: 76,
           top: infoTop,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -519,9 +520,7 @@ class _RecordScreenState extends State<RecordScreen> {
                   padding: const EdgeInsets.only(bottom: 8),
                   child: SizedBox(
                     width: double.infinity,
-                    child: Material(
-                      color: cs.surface.withValues(alpha: 0.92),
-                      borderRadius: BorderRadius.circular(14),
+                    child: MapSurface(
                       child: Padding(
                         padding: const EdgeInsets.all(12),
                         child: Text(
@@ -534,7 +533,7 @@ class _RecordScreenState extends State<RecordScreen> {
                                   '${rec.warmupProgress}/${rec.warmupRequired}\n'
                                   'Stand still under open sky.',
                             _ =>
-                              'Stand at your start until GPS is green,\n'
+                              'Stand at your start until GPS is green, '
                                   'then press Record. No signal needed.',
                           },
                           textAlign: TextAlign.center,
@@ -601,12 +600,25 @@ class _RecordScreenState extends State<RecordScreen> {
         onPressed: onTap,
         icon: Icon(icon, size: 20),
         label: Text(label, maxLines: 1, softWrap: false),
-        style: FilledButton.styleFrom(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
+        style: _quietStyle(context).copyWith(
+          padding: const WidgetStatePropertyAll(
+            EdgeInsets.symmetric(horizontal: 8),
+          ),
         ),
       ),
     ),
   );
+
+  /// For what is not the main thing to press.
+  static ButtonStyle _quietStyle(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return FilledButton.styleFrom(
+      backgroundColor: cs.surfaceContainerLow,
+      foregroundColor: cs.onSurface,
+      side: BorderSide(color: cs.outline),
+      textStyle: Look.button.copyWith(fontSize: 17),
+    );
+  }
 
   Widget _saveButton() => _small(
     const Key('save_journey'),
@@ -652,7 +664,7 @@ class _RecordScreenState extends State<RecordScreen> {
     backgroundColor: const Color(0xFF1E6FE8),
     foregroundColor: Colors.white,
     padding: const EdgeInsets.symmetric(horizontal: 12),
-    textStyle: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+    textStyle: Look.button,
   );
 
   /// What you can do now.
@@ -666,7 +678,6 @@ class _RecordScreenState extends State<RecordScreen> {
   );
 
   Widget _buttons(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     if (_hasStoppedActions && rec.canResume) return _pausedActions();
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -696,11 +707,11 @@ class _RecordScreenState extends State<RecordScreen> {
                 rec.state == RecState.stopped ? 'New recording' : 'Record',
               ),
               style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFFFF6B00),
-                textStyle: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w600,
-                ),
+                backgroundColor:
+                    Theme.of(context).brightness == Brightness.light
+                    ? const Color(0xFFD95A00)
+                    : null,
+                textStyle: Look.button.copyWith(fontSize: 22),
               ),
             ),
             _ => Row(
@@ -718,12 +729,8 @@ class _RecordScreenState extends State<RecordScreen> {
                       onPressed: _confirmStop,
                       icon: const Icon(Icons.stop),
                       label: const Text('Stop'),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: cs.inverseSurface,
-                        textStyle: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w600,
-                        ),
+                      style: _quietStyle(context).copyWith(
+                        textStyle: const WidgetStatePropertyAll(Look.button),
                       ),
                     ),
                   ),
@@ -799,7 +806,6 @@ class _RecordScreenState extends State<RecordScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Backtrack'),
-        centerTitle: true,
         actions: _appBarActions(),
       ),
       body: SafeArea(
@@ -808,37 +814,46 @@ class _RecordScreenState extends State<RecordScreen> {
             ..._banners(context),
             Expanded(
               child: Container(
-                margin: const EdgeInsets.all(12),
+                margin: const EdgeInsets.symmetric(horizontal: 12),
                 decoration: BoxDecoration(
                   color: cs.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: BorderRadius.circular(16),
                 ),
                 clipBehavior: Clip.antiAlias,
                 child: _mapStack(context, full: false),
               ),
             ),
-            _Stats(
-              items: [
-                ('Distance', _km(rec.distanceM)),
-                ('Time', _duration()),
-                (
-                  'GPS ±',
-                  rec.lastAccuracyM == null
-                      ? '–'
-                      : '${rec.lastAccuracyM!.toStringAsFixed(0)} m',
-                ),
-                (
-                  _slopeLabel(),
-                  alt == null ? '–' : '${alt.toStringAsFixed(0)} m',
-                ),
-              ],
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+              child: _Stats(
+                main: [
+                  ('Distance', _km(rec.distanceM)),
+                  ('Time', _duration()),
+                ],
+                more: [
+                  (
+                    _slopeLabel(),
+                    alt == null ? '–' : '${alt.toStringAsFixed(0)} m',
+                  ),
+                  (
+                    'GPS ±',
+                    rec.lastAccuracyM == null
+                        ? '–'
+                        : '${rec.lastAccuracyM!.toStringAsFixed(0)} m',
+                  ),
+                ],
+              ),
             ),
             if (rec.error != null)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Text(
                   'GPS error: ${rec.error}',
-                  style: TextStyle(color: cs.error),
+                  style: TextStyle(
+                    color: cs.brightness == Brightness.dark
+                        ? const Color(0xFFFF8A80)
+                        : cs.error,
+                  ),
                 ),
               ),
             Padding(
@@ -854,8 +869,6 @@ class _RecordScreenState extends State<RecordScreen> {
   /// Map fills the whole screen; a compact stats card and the buttons
   /// float on top of it.
   Widget _buildFull(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final t = Theme.of(context).textTheme;
     final pts = rec.points;
     final alt = currentAltitude(pts) ?? rec.latest?.altitudeM;
     final bottom = MediaQuery.paddingOf(context).bottom;
@@ -865,17 +878,18 @@ class _RecordScreenState extends State<RecordScreen> {
           Positioned.fill(child: _mapStack(context, full: true)),
           // Share / settings, top left; GPS pill and hint sit below.
           Positioned(
-            left: 8,
-            top: MediaQuery.paddingOf(context).top + 4,
+            left: 12,
+            top: MediaQuery.paddingOf(context).top + 8,
             child: Row(
               children: [
                 for (final a in _appBarActions())
                   Padding(
                     padding: const EdgeInsets.only(right: 6),
-                    child: Material(
-                      color: cs.surface.withValues(alpha: 0.92),
-                      shape: const CircleBorder(),
-                      child: a,
+                    child: MapSurface(
+                      child: SizedBox.square(
+                        dimension: MapButton.size,
+                        child: a,
+                      ),
                     ),
                   ),
               ],
@@ -891,37 +905,20 @@ class _RecordScreenState extends State<RecordScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   ..._banners(context),
-                  Material(
+                  MapSurface(
                     key: const Key('full_stats'),
-                    color: cs.surface.withValues(alpha: 0.94),
-                    borderRadius: BorderRadius.circular(18),
-                    elevation: 4,
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      child: Row(
-                        children: [
-                          for (final (label, value) in [
-                            ('Time', _duration()),
-                            ('Distance', _km(rec.distanceM)),
-                            (
-                              _slopeLabel(),
-                              alt == null ? '–' : '${alt.toStringAsFixed(0)} m',
-                            ),
-                          ])
-                            Expanded(
-                              child: Column(
-                                children: [
-                                  Text(
-                                    value,
-                                    style: t.titleLarge?.copyWith(
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                  Text(label, style: t.bodySmall),
-                                ],
-                              ),
-                            ),
+                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                      child: _Stats(
+                        main: [
+                          ('Distance', _km(rec.distanceM)),
+                          ('Time', _duration()),
+                          (
+                            _slopeLabel(),
+                            alt == null ? '–' : '${alt.toStringAsFixed(0)} m',
+                          ),
                         ],
+                        more: const [],
                       ),
                     ),
                   ),
@@ -937,70 +934,48 @@ class _RecordScreenState extends State<RecordScreen> {
   }
 }
 
-class _RoundButton extends StatelessWidget {
-  const _RoundButton({
-    super.key,
-    required this.icon,
-    required this.tooltip,
-    required this.onTap,
-  });
-  final IconData icon;
-  final String tooltip;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Tooltip(
-    message: tooltip,
-    child: Material(
-      color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.92),
-      shape: const CircleBorder(),
-      elevation: 3,
-      child: InkWell(
-        customBorder: const CircleBorder(),
-        onTap: onTap,
-        child: SizedBox(width: 44, height: 44, child: Icon(icon, size: 22)),
-      ),
-    ),
-  );
-}
-
+/// Distance and time big enough for a glance; the rest small under them.
 class _Stats extends StatelessWidget {
-  const _Stats({required this.items});
-  final List<(String, String)> items;
+  const _Stats({required this.main, required this.more});
+  final List<(String, String)> main, more;
 
   @override
   Widget build(BuildContext context) {
-    final t = Theme.of(context).textTheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      child: Wrap(
-        children: [
-          for (final (label, value) in items)
-            SizedBox(
-              width: (MediaQuery.sizeOf(context).width - 24) / items.length,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  vertical: 6,
-                  horizontal: 4,
-                ),
-                child: Column(
-                  children: [
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        value,
-                        style: t.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
+    final dim = Theme.of(context).colorScheme.onSurfaceVariant;
+    Widget row(List<(String, String)> items, double size) => Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        for (final (i, (label, value)) in items.indexed) ...[
+          if (i > 0) const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    value,
+                    style: TextStyle(
+                      fontSize: size,
+                      height: 1.05,
+                      fontWeight: FontWeight.w700,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
-                    Text(label, style: t.bodySmall, maxLines: 1),
-                  ],
+                  ),
                 ),
-              ),
+                Text(label, maxLines: 1, style: TextStyle(color: dim)),
+              ],
             ),
+          ),
         ],
-      ),
+      ],
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        row(main, main.length > 2 ? 34 : 46),
+        if (more.isNotEmpty) ...[const SizedBox(height: 4), row(more, 24)],
+      ],
     );
   }
 }
@@ -1173,11 +1148,8 @@ class _GpsPill extends StatelessWidget {
               'GPS ready${acc == null ? '' : ' · ±${acc.toStringAsFixed(0)} m'}',
             ),
           };
-    return Material(
+    return MapSurface(
       key: const Key('gps_pill'),
-      color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.92),
-      borderRadius: BorderRadius.circular(20),
-      clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: gps.locationOff ? onOpenSettings : null,
         child: Padding(

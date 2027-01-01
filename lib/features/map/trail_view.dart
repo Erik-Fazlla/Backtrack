@@ -17,6 +17,7 @@ import '../../services/heading_service.dart';
 import '../../services/offline_maps.dart';
 import 'engine_style.dart';
 import 'heading_beam.dart';
+import 'hills_on_map.dart';
 import 'map_geometry.dart';
 
 /// Moves a [TrailView]. Calls made before the map exists set where it opens.
@@ -246,7 +247,8 @@ class _TrailViewState extends State<TrailView> {
   };
 
   TrailViewController get _c => widget.controller;
-  (String?, bool)? _styleOf;
+  MapLook? _styleOf;
+  final _hills = HillsOnMap();
   String? _style;
   int _styleLoads = 0;
   bool _ready = false;
@@ -304,6 +306,7 @@ class _TrailViewState extends State<TrailView> {
     widget.maps?.removeListener(_restyle);
     widget.settings?.removeListener(_restyle);
     widget.heading?.removeListener(_sync);
+    _hills.dispose();
     _ready = false;
     _c._map = null;
     _c._fingers = 0;
@@ -312,14 +315,12 @@ class _TrailViewState extends State<TrailView> {
 
   Future<void> _restyle() async {
     if (!widget.showTiles) return;
-    final want = (
-      widget.maps?.active?.path,
-      widget.settings?.mapStyle == MapStyle.dark,
-    );
+    final want = HillsOnMap.lookFor(widget.maps,
+        dark: widget.settings?.mapStyle == MapStyle.dark);
     if (want == _styleOf) return;
     _styleOf = want;
-    final style = await engineStyle(mapPath: want.$1, dark: want.$2);
-    if (!mounted || want != _styleOf) return;
+    final style = await _hills.restyle(want, () => mounted && want == _styleOf);
+    if (style == null || !mounted) return;
     setState(() {
       _style = style;
       _ready = false;
@@ -438,6 +439,8 @@ class _TrailViewState extends State<TrailView> {
     _sent = {};
     _ready = true;
     await _sync();
+    // After the trail: that is what must be there first.
+    if (mounted && map == _c._map) _hills.ready(map);
   }
 
   static Future<Uint8List> _image(
@@ -675,6 +678,9 @@ class _TrailViewState extends State<TrailView> {
                     if (_c._wanted case final v?) _c._go(v);
                   },
                   onCameraMove: _c._onCamera,
+                  onCameraIdle: () {
+                    if (_visible) _hills.moved();
+                  },
                   onStyleLoadedCallback: _onStyleLoaded,
                 ),
         ),

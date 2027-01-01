@@ -11,6 +11,7 @@ import 'package:backtrack/services/gps_monitor.dart';
 import 'package:backtrack/services/heading_service.dart';
 import 'package:backtrack/services/journey_repo.dart';
 import 'package:backtrack/services/recorder.dart';
+import 'package:backtrack/look.dart';
 import 'package:backtrack/main.dart';
 import 'package:backtrack/services/track_store.dart';
 import 'package:backtrack/services/trail_follower.dart';
@@ -84,6 +85,7 @@ void main() {
   testWidgets('Record, location off', (t) async {
     final (s, rec) = await services(t);
     await t.pumpWidget(MaterialApp(
+        builder: (_, c) => Look(services: s, child: c!),
         home: RecordScreen(
             recorder: rec, settings: s.settings, services: s, showTiles: false)));
     await t.pump();
@@ -117,6 +119,7 @@ void main() {
     final (s, _) = await services(t,
         follower: TrailFollower(positions: () => fixes.stream));
     await t.pumpWidget(MaterialApp(
+        builder: (_, c) => Look(services: s, child: c!),
         home: FollowScreen(services: s, trail: trail, title: 'Walk')));
     await t.pump();
     await t.pump();
@@ -181,7 +184,9 @@ void main() {
       final fresh = find.byKey(const Key('new_destination'));
       final stop = find.byKey(const Key('stop'));
 
-      await t.pumpWidget(MaterialApp(home: AppShell(services: s)));
+      await t.pumpWidget(MaterialApp(
+        builder: (_, c) => Look(services: s, child: c!),
+        home: AppShell(services: s)));
       await t.runAsync(() => rec.start(gpsReady: true));
       walk(0, 0, 200, 0);
       await settle();
@@ -244,7 +249,9 @@ void main() {
       }
     }
 
-    await t.pumpWidget(MaterialApp(home: AppShell(services: s)));
+    await t.pumpWidget(MaterialApp(
+        builder: (_, c) => Look(services: s, child: c!),
+        home: AppShell(services: s)));
     await t.runAsync(() => rec.start(gpsReady: true));
     final from = DateTime.now().toUtc().subtract(const Duration(minutes: 5));
     for (var i = 0; i <= 60; i++) {
@@ -294,7 +301,9 @@ void main() {
     final fixes = StreamController<TrackPoint>.broadcast(sync: true);
     final (s, _) = await services(t,
         follower: TrailFollower(positions: () => fixes.stream));
-    await t.pumpWidget(MaterialApp(home: AppShell(services: s)));
+    await t.pumpWidget(MaterialApp(
+        builder: (_, c) => Look(services: s, child: c!),
+        home: AppShell(services: s)));
     await t.pump();
     final nav = t.state<NavigatorState>(find.byType(Navigator));
     nav.push(MaterialPageRoute<void>(

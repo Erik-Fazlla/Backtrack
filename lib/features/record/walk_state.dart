@@ -26,8 +26,15 @@ class WalkState extends StatelessWidget {
         key: const Key('walk_state'),
         padding: const EdgeInsets.only(bottom: 10),
         child: Material(
-          color: cs.surfaceContainerHigh,
-          borderRadius: BorderRadius.circular(14),
+          color: cs.surfaceContainerLow,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            // A coloured edge when it matters: warnings on, or no GPS.
+            side: BorderSide(
+              color: color ?? cs.outline,
+              width: color == null ? 1 : 2,
+            ),
+          ),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
             child: Row(
@@ -35,7 +42,7 @@ class WalkState extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.all(6),
                   decoration: BoxDecoration(
-                    color: color ?? cs.outline,
+                    color: color ?? const Color(0xFF5C6662),
                     shape: BoxShape.circle,
                   ),
                   child: Icon(icon, size: 18, color: Colors.white),
@@ -127,7 +134,7 @@ class LineKey extends StatelessWidget {
         (TrailView.backColor, 'Different way back', false),
       ],
       if (points.any((p) => p.gap))
-        (const Color(0xFF34495E), 'Not recorded', true),
+        (const Color(0xFF7A8C9E), 'Not recorded', true),
       if (stepsBack) (TrailView.outColor, 'Back to the trail', true),
     ];
     if (kinds.isEmpty) return const SizedBox.shrink();
@@ -136,7 +143,7 @@ class LineKey extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 8),
       // Readable on top of the full-screen map too.
       child: Material(
-        color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.92),
+        color: Theme.of(context).colorScheme.surfaceContainerLow,
         borderRadius: BorderRadius.circular(12),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
@@ -186,7 +193,7 @@ class TwoLines extends StatelessWidget {
         Text(name),
         Text(
           what,
-          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
+          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400),
         ),
       ],
     ),

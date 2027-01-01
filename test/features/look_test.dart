@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:backtrack/app_services.dart';
 import 'package:backtrack/core/geo.dart';
 import 'package:backtrack/features/map/mountain_style.dart';
+import 'package:backtrack/features/record/record_screen.dart';
 import 'package:backtrack/look.dart';
 import 'package:backtrack/main.dart';
 import 'package:backtrack/services/app_settings.dart';
@@ -46,7 +47,7 @@ void main() {
     );
   }
 
-  testWidgets('Library follows Light / Dark, Record keeps its look',
+  testWidgets('every tab follows Light / Dark, also with large text',
       (t) async {
     await t.binding.setSurfaceSize(const Size(360, 780));
     addTearDown(() => t.binding.setSurfaceSize(null));
@@ -67,8 +68,7 @@ void main() {
     Color ground(Finder f) =>
         Theme.of(t.element(f)).scaffoldBackgroundColor;
     final bar = find.byType(NavigationBar);
-    final old = ground(bar);
-
+    expect(t.takeException(), isNull);
     await t.tap(find.text('Library'));
     await settle();
     expect(t.takeException(), isNull);
@@ -83,7 +83,9 @@ void main() {
 
     await t.tap(find.text('Record'));
     await settle();
-    expect(ground(bar), old);
+    expect(t.takeException(), isNull);
+    expect(ground(find.byType(RecordScreen)),
+        Look.of(dark: false).scaffoldBackgroundColor);
   });
 
   test('a small map without any map file still shows the trail', () async {

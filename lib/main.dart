@@ -108,16 +108,10 @@ class BacktrackApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const seed = Color(0xFFFF6B00);
     return MaterialApp(
       title: 'Backtrack',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(colorSchemeSeed: seed, useMaterial3: true),
-      darkTheme: ThemeData(
-        colorSchemeSeed: seed,
-        brightness: Brightness.dark,
-        useMaterial3: true,
-      ),
+      builder: (_, child) => Look(services: services, child: child!),
       home: AppShell(services: services),
     );
   }
@@ -261,10 +255,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
             services: s,
             showTiles: s.showTiles,
           ),
-          Look(services: s, child: LibraryScreen(services: s)),
-          _mapOpened
-              ? Look(services: s, child: JourneysMapScreen(services: s))
-              : const SizedBox(),
+          LibraryScreen(services: s),
+          _mapOpened ? JourneysMapScreen(services: s) : const SizedBox(),
         ],
       ),
       // Full-screen map on the Record tab hides the tab bar.
@@ -272,7 +264,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         s,
         (_tab == 0 && (s.settings?.fullMap ?? false))
           ? null
-          : _lookOfTab(NavigationBar(
+          : NavigationBar(
               selectedIndex: _tab,
               onDestinationSelected: (i) => setState(() {
                 _tab = i;
@@ -295,14 +287,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                   label: 'Map',
                 ),
               ],
-            )),
+            ),
       ),
     );
   }
-
-  /// The tab bar matches the screen above it.
-  Widget _lookOfTab(Widget bar) =>
-      _tab == 0 ? bar : Look(services: widget.services, child: bar);
 
   /// While guiding, a bar above the tabs leads back to the guiding screen.
   Widget? _bottom(AppServices s, Widget? tabs) {

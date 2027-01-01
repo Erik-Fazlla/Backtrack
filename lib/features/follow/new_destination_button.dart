@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../look.dart';
 import '../../app_services.dart';
 import '../map/trail_view.dart';
 import '../record/walk_state.dart';
@@ -39,10 +40,7 @@ class NewDestinationButton extends StatelessWidget {
         backgroundColor: TrailView.outColor,
         foregroundColor: Colors.white,
         padding: const EdgeInsets.symmetric(horizontal: 12),
-        textStyle: TextStyle(
-          fontSize: height > 50 ? 17 : 15,
-          fontWeight: FontWeight.w600,
-        ),
+        textStyle: Look.button.copyWith(fontSize: height > 50 ? 19 : 17),
       ),
     ),
   );

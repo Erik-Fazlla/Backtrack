@@ -8,12 +8,11 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 import '../../app_services.dart';
 import '../../core/drawn_once.dart';
 import '../../core/route.dart';
-import '../../look.dart';
 import '../../services/app_settings.dart';
 import '../../services/journey_repo.dart';
-import '../../services/hill_lines.dart';
 import '../../services/map_files.dart';
 import '../map/engine_style.dart' show maxMapZoom, minMapZoom;
+import '../map/hills_on_map.dart';
 import '../map/mountain_style.dart';
 import '../map/terrain_3d.dart';
 import 'format.dart';
@@ -68,15 +67,12 @@ class JourneysMapScreenState extends State<JourneysMapScreen> {
   final _hills = GlobalKey<Terrain3dState>();
   int _loads = 0;
 
-  /// Height lines on the flat map, and the tiles they are drawn for.
-  HillLines? _hillLines;
-  Set<HillTile> _hillsShown = const {};
-  int _hillLoads = 0;
+  final _hillLines = HillsOnMap();
 
   bool get _dark => widget.services.settings?.mapStyle == MapStyle.dark;
 
   /// What the current style was built from, so it is rebuilt only on change.
-  (String?, String?, bool)? _styleOf;
+  MapLook? _styleOf;
   String? _style;
 
   @override
@@ -94,61 +90,20 @@ class JourneysMapScreenState extends State<JourneysMapScreen> {
     widget.services.journeysChanged.removeListener(_load);
     widget.services.maps?.removeListener(_restyle);
     widget.services.settings?.removeListener(_restyle);
-    _hillLines?.close();
+    _hillLines.dispose();
     super.dispose();
   }
 
   Future<void> _restyle() async {
-    final map = widget.services.maps?.active;
-    final ground = map == null
-        ? null
-        : widget.services.maps?.terrainFor(
-            (map.minLat + map.maxLat) / 2, (map.minLon + map.maxLon) / 2);
-    final want = (map?.path, ground?.path, _dark);
+    final want = HillsOnMap.lookFor(widget.services.maps, dark: _dark);
     if (want == _styleOf) return;
     _styleOf = want;
-    final style = await mountainStyle(
-        mapPath: want.$1, terrainPath: want.$2, dark: want.$3);
-    final hills = want.$1 == null || want.$2 == null
-        ? null
-        : await HillLines.open(want.$2!);
-    if (!mounted || want != _styleOf) return hills?.close();
-    await _hillLines?.close();
-    _hillLines = hills;
-    _hillsShown = const {};
+    final style = await _hillLines.restyle(want, () => mounted && want == _styleOf);
+    if (style == null || !mounted) return;
     setState(() {
       _style = style;
       _styleReady = false;
     });
-  }
-
-  /// Height lines for what is on screen and a little around it. Not when
-  /// looking from far: they would only be a blur.
-  Future<void> _drawHills() async {
-    final map = _map, hills = _hillLines;
-    if (map == null || hills == null || !_styleReady || _land != null) return;
-    final mine = ++_hillLoads;
-    final zoom = map.cameraPosition?.zoom ?? 0;
-    final b = await map.getVisibleRegion();
-    final south = b.southwest.latitude, north = b.northeast.latitude;
-    final west = b.southwest.longitude, east = b.northeast.longitude;
-    List<HillTile> around(double part) => zoom < 10.3
-        ? const []
-        : HillLines.cover(
-            south - (north - south) * part,
-            west - (east - west) * part,
-            north + (north - south) * part,
-            east + (east - west) * part,
-            (zoom + 0.3).floor());
-    if (_hillsShown.isNotEmpty && _hillsShown.containsAll(around(0))) return;
-    final tiles = around(0.25);
-    if (tiles.isEmpty && _hillsShown.isEmpty) return;
-    final clock = Stopwatch()..start();
-    final lines = await hills.geoJson(tiles);
-    if (!mounted || mine != _hillLoads || hills != _hillLines) return;
-    _hillsShown = tiles.toSet();
-    await map.setGeoJsonSource(hillLinesSource, lines);
-    debugPrint('[hills] ${tiles.length} tiles in ${clock.elapsedMilliseconds} ms');
   }
 
   Future<void> _load() async {
@@ -234,8 +189,7 @@ class JourneysMapScreenState extends State<JourneysMapScreen> {
       );
     }
     _styleReady = true;
-    _hillsShown = const {};
-    unawaited(_drawHills());
+    if (_map case final map?) _hillLines.ready(map);
     await _highlight();
     if (!_fitted) await _fitAll();
   }
@@ -298,7 +252,6 @@ class JourneysMapScreenState extends State<JourneysMapScreen> {
     if (at == null) return;
     await _map?.moveCamera(CameraUpdate.newCameraPosition(CameraPosition(
         target: LatLng(at.lat, at.lon), zoom: at.zoom, bearing: at.bearing)));
-    await _drawHills();
   }
 
   Future<String?> _scene(MapFiles files) async {
@@ -421,7 +374,7 @@ class JourneysMapScreenState extends State<JourneysMapScreen> {
   void _open(Widget screen) => Navigator.push(
       context,
       MaterialPageRoute<void>(
-          builder: (_) => Look(services: widget.services, child: screen)));
+          builder: (_) => screen));
 
   @override
   Widget build(BuildContext context) {
@@ -450,7 +403,7 @@ class JourneysMapScreenState extends State<JourneysMapScreen> {
               attributionButtonPosition: AttributionButtonPosition.bottomLeft,
               onMapCreated: (c) => _map = c,
               onStyleLoadedCallback: _onStyleLoaded,
-              onCameraIdle: _drawHills,
+              onCameraIdle: _hillLines.moved,
               onMapClick: _onMapClick,
             ),
           if (_land case final land?)

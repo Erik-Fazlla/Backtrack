@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../app_services.dart';
-import '../../look.dart';
 import '../../services/journey_repo.dart';
 import '../../services/mini_maps.dart';
 import 'category_editor.dart';
@@ -249,12 +248,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
                             onTap: () => Navigator.push(
                               context,
                               MaterialPageRoute(
-                                builder: (_) => Look(
-                                  services: widget.services,
-                                  child: JourneyDetailScreen(
-                                      services: widget.services,
-                                      journeyId: j.id),
-                                ),
+                                builder: (_) => JourneyDetailScreen(
+                                    services: widget.services,
+                                    journeyId: j.id),
                               ),
                             ),
                           );

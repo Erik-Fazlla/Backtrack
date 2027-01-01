@@ -7,12 +7,22 @@ import 'services/app_settings.dart';
 /// The instrument look: black with big narrow numbers for the evening, and
 /// the same in white for strong sun. Follows the Light / Dark map setting.
 ///
-/// Library and Map use it. Record and Take me back keep their old look until
-/// the mountain walk has tested them.
 class Look extends StatelessWidget {
   const Look({super.key, required this.services, required this.child});
   final AppServices services;
   final Widget child;
+
+  static const font = 'RobotoCondensed';
+
+  /// Names on the big buttons.
+  static const button =
+      TextStyle(fontFamily: font, fontSize: 19, fontWeight: FontWeight.w700);
+
+  /// "All is well", readable on the ground colour.
+  static Color good(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+          ? const Color(0xFF5BE08F)
+          : const Color(0xFF0B6B3A);
 
   static final _light = _theme(dark: false), _dark = _theme(dark: true);
   static ThemeData of({required bool dark}) => dark ? _dark : _light;
@@ -64,6 +74,11 @@ class Look extends StatelessWidget {
       surfaceContainerHighest: dark ? const Color(0xFF1B201E) : ground,
       secondaryContainer: accent,
       onSecondaryContainer: onAccent,
+      // Warnings look the same, strong red, in both.
+      error: const Color(0xFFC81E1E),
+      onError: Colors.white,
+      primaryContainer: card,
+      onPrimaryContainer: ink,
       outline: edge,
       outlineVariant: edge,
       surfaceTint: Colors.transparent,
@@ -74,7 +89,7 @@ class Look extends StatelessWidget {
     final text = Typography.material2021()
         .englishLike
         .apply(
-          fontFamily: 'RobotoCondensed',
+          fontFamily: font,
           fontSizeFactor: 1.1,
           bodyColor: ink,
           displayColor: ink,
@@ -82,7 +97,7 @@ class Look extends StatelessWidget {
     return ThemeData(
       useMaterial3: true,
       colorScheme: colors,
-      fontFamily: 'RobotoCondensed',
+      fontFamily: font,
       scaffoldBackgroundColor: ground,
       textTheme: text.copyWith(
         titleLarge: text.titleLarge?.copyWith(fontSize: 24, fontWeight: bold),
@@ -99,6 +114,7 @@ class Look extends StatelessWidget {
         scrolledUnderElevation: 0,
         centerTitle: false,
       ),
+      progressIndicatorTheme: ProgressIndicatorThemeData(linearTrackColor: edge),
       cardTheme: CardThemeData(
         color: card,
         elevation: 0,
@@ -114,7 +130,7 @@ class Look extends StatelessWidget {
         shape:
             RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         labelStyle: TextStyle(
-          fontFamily: 'RobotoCondensed',
+          fontFamily: font,
           fontSize: 17,
           fontWeight: bold,
           color: WidgetStateColor.resolveWith((s) =>
@@ -148,7 +164,7 @@ class Look extends StatelessWidget {
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           textStyle: const TextStyle(
-              fontFamily: 'RobotoCondensed', fontSize: 18, fontWeight: bold),
+              fontFamily: font, fontSize: 18, fontWeight: bold),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
@@ -159,7 +175,7 @@ class Look extends StatelessWidget {
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           textStyle: const TextStyle(
-              fontFamily: 'RobotoCondensed', fontSize: 18, fontWeight: bold),
+              fontFamily: font, fontSize: 18, fontWeight: bold),
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(
@@ -168,7 +184,7 @@ class Look extends StatelessWidget {
         iconTheme: WidgetStateProperty.resolveWith((s) => IconThemeData(
             color: s.contains(WidgetState.selected) ? accent : dim)),
         labelTextStyle: WidgetStateProperty.resolveWith((s) => TextStyle(
-              fontFamily: 'RobotoCondensed',
+              fontFamily: font,
               fontSize: 15,
               fontWeight: bold,
               color: s.contains(WidgetState.selected) ? accent : dim,

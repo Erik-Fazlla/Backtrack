@@ -7,11 +7,14 @@ import '../../core/facing.dart';
 import '../../core/geo.dart';
 import '../../core/route.dart';
 import '../../core/trail_guide.dart';
+import '../../look.dart';
 import '../../services/display_trail.dart';
 import '../../services/location_service.dart';
 import '../../services/recorder.dart';
 import '../../services/trail_follower.dart';
 import '../journeys/format.dart';
+import 'direction_dial.dart';
+import '../map/map_button.dart';
 import '../map/glide.dart';
 import '../map/map_compass.dart';
 import '../map/map_geometry.dart';
@@ -233,19 +236,13 @@ class _FollowScreenState extends State<FollowScreen> {
     if (_home) _wasHome = true;
     final settings = widget.services.settings;
     final full = settings?.fullMap ?? false;
-    final cs = Theme.of(context).colorScheme;
     final top = MediaQuery.paddingOf(context).top;
     final toggle = settings == null
         ? const SizedBox.shrink()
-        : Material(
-            color: cs.surface.withValues(alpha: 0.92),
-            shape: const CircleBorder(),
-            elevation: 3,
-            child: IconButton(
-              tooltip: full ? 'Exit full screen' : 'Full-screen map',
-              icon: Icon(full ? Icons.close_fullscreen : Icons.open_in_full),
-              onPressed: () => settings.setFullMap(!full),
-            ),
+        : MapButton(
+            tooltip: full ? 'Exit full screen' : 'Full-screen map',
+            icon: full ? Icons.close_fullscreen : Icons.open_in_full,
+            onTap: () => settings.setFullMap(!full),
           );
     if (!full) {
       return Scaffold(
@@ -275,15 +272,15 @@ class _FollowScreenState extends State<FollowScreen> {
     return Scaffold(
       body: Stack(
         children: [
-          Positioned.fill(child: _mapArea(context, topInset: top + 60)),
+          Positioned.fill(child: _mapArea(context, topInset: top + 68)),
           Positioned(
-            left: 8,
-            top: top + 4,
-            child: Material(
-              color: cs.surface.withValues(alpha: 0.92),
-              shape: const CircleBorder(),
-              elevation: 3,
-              child: const BackButton(),
+            left: 12,
+            top: top + 8,
+            child: const MapSurface(
+              child: SizedBox.square(
+                dimension: MapButton.size,
+                child: BackButton(),
+              ),
             ),
           ),
           Positioned(right: 12, top: top + 8, child: toggle),
@@ -291,11 +288,7 @@ class _FollowScreenState extends State<FollowScreen> {
             left: 12,
             right: 12,
             bottom: 12,
-            child: Material(
-              color: cs.surface.withValues(alpha: 0.95),
-              borderRadius: BorderRadius.circular(20),
-              elevation: 4,
-              clipBehavior: Clip.antiAlias,
+            child: MapSurface(
               child: ReportHeight(
                 onHeight: (h) => setState(() => _panelHeight = h),
                 child: _panel(),
@@ -376,7 +369,7 @@ class _FollowScreenState extends State<FollowScreen> {
           ),
         Positioned(
           right: 12,
-          top: topInset + (_banner != null ? 72 : 0) + (full ? 0 : 56),
+          top: topInset + (_banner != null ? 72 : 0) + (full ? 0 : 60),
           child: MapCompass(
             map: _map,
             heading: widget.services.heading,
@@ -459,6 +452,7 @@ class _GuidancePanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
+    final dim = Theme.of(context).colorScheme.onSurfaceVariant;
     final me = this.me, pos = this.pos, guide = this.guide;
 
     Widget body;
@@ -505,44 +499,53 @@ class _GuidancePanel extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
         child: Row(
           children: [
-            if (angle == null)
-              Icon(
+            DirectionDial(child: angle == null
+              ? Icon(
                 Icons.explore_off,
                 key: const Key('no_direction'),
-                size: 64,
-                color: Theme.of(context).colorScheme.outline,
+                size: 48,
+                color: dim,
               )
-            else
-              Transform.rotate(
+              : Transform.rotate(
                 angle: angle * math.pi / 180,
                 child: Icon(
                   Icons.navigation,
                   key: const Key('guide_arrow'),
-                  size: 64,
-                  color: const Color(0xFF1E6FE8).withValues(
+                  size: 62,
+                  color: const Color(0xFFFF7A1A).withValues(
                     alpha: to!.from == FacingFrom.roughCompass ? 0.45 : 1,
                   ),
                 ),
-              ),
+              )),
             const SizedBox(width: 16),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    '${formatDistance(remaining)} along the trail',
-                    key: const Key('remaining'),
-                    style: t.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      formatDistance(remaining),
+                      key: const Key('remaining'),
+                      style: const TextStyle(
+                        fontSize: 50,
+                        height: 1,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                   ),
                   Text(
-                    '${formatDistance(straight)} straight line · '
-                    '${gpsLost ? 'no GPS: no arrow until it is back' : switch (to?.from) {
+                    'along the trail · ${formatDistance(straight)} straight',
+                    style: TextStyle(color: dim),
+                  ),
+                  Text(
+                    gpsLost ? 'no GPS: no arrow until it is back' : switch (to?.from) {
                             FacingFrom.compass => 'arrow = turn this way',
                             FacingFrom.walking => 'arrow = from the way you walk',
                             FacingFrom.roughCompass => 'arrow is rough: move the phone in a figure 8',
                             null => 'finding your direction: walk a few steps',
-                          }}',
-                    style: t.bodySmall,
+                          },
+                    style: TextStyle(color: dim),
                   ),
                   const SizedBox(height: 8),
                   LinearProgressIndicator(
@@ -578,14 +581,14 @@ class _GuidancePanel extends StatelessWidget {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  const Icon(Icons.notifications_active,
-                      size: 18, color: WalkState.on),
+                  Icon(Icons.notifications_active,
+                      size: 20, color: Look.good(context)),
                   const SizedBox(width: 8),
                   Flexible(
                     child: Text(
                       'Warnings on: it rings if you leave the trail, also '
                       'with the phone locked.',
-                      style: t.bodySmall,
+                      style: TextStyle(color: Look.good(context)),
                     ),
                   ),
                 ],

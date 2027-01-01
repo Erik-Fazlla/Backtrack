@@ -212,6 +212,7 @@ class _TrailMapState extends State<TrailMap>
                   tooltip: 'Show whole trail',
                   child: const Icon(Icons.fit_screen),
                 ),
+              const SizedBox(height: 8),
               FloatingActionButton.small(
                 heroTag: 'locate',
                 onPressed: _backToMe,

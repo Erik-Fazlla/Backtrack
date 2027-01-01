@@ -109,15 +109,15 @@ class _MapCompassState extends State<MapCompass> {
               : 'Tap to turn the map with you',
       child: Material(
         key: const Key('map_compass'),
-        shape: const CircleBorder(),
-        color: _turnWithMe ? const Color(0xFFFF6B00) : cs.surface,
-        elevation: 3,
+        shape: CircleBorder(side: BorderSide(color: cs.outline)),
+        color: _turnWithMe ? const Color(0xFFFF6B00) : cs.surfaceContainerLow,
+        elevation: 2,
         child: InkWell(
           customBorder: const CircleBorder(),
           onTap: _tap,
           child: SizedBox(
-            width: 44,
-            height: 44,
+            width: 52,
+            height: 52,
             child: Transform.rotate(
               angle: _rotation * math.pi / 180,
               child: CustomPaint(
