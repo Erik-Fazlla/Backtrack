@@ -3,12 +3,13 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
+import '../../services/app_settings.dart';
 import '../../services/hill_lines.dart';
 import '../../services/offline_maps.dart';
 import 'mountain_style.dart';
 
-/// Which map a screen shows: map file, height file, dark.
-typedef MapLook = (String?, String?, bool);
+/// Which map a screen shows, and how.
+typedef MapLook = ({String? map, String? heights, bool dark, bool calm});
 
 /// The mountain map for one native map: its style, and height lines for the
 /// part on screen. Extra to the map: whatever fails here, the map, the trail
@@ -22,18 +23,23 @@ class HillsOnMap {
   DateTime _last = DateTime(0);
   bool _closed = false;
 
-  static MapLook lookFor(OfflineMaps? maps, {required bool dark}) {
+  static MapLook lookFor(OfflineMaps? maps, AppSettings? settings) {
     final map = maps?.active;
     final ground = map == null
         ? null
         : maps!.terrainFor(
             (map.minLat + map.maxLat) / 2, (map.minLon + map.maxLon) / 2);
-    return (map?.path, ground?.path, dark);
+    return (
+      map: map?.path,
+      heights: ground?.path,
+      dark: settings?.mapStyle == MapStyle.dark,
+      calm: settings?.calmRoads ?? true,
+    );
   }
 
   /// The style for [look], or null if [wanted] says it is no longer needed.
   Future<String?> restyle(MapLook look, bool Function() wanted) async {
-    final (path, heights, dark) = look;
+    final (map: path, :heights, :dark, :calm) = look;
     HillLines? lines;
     if (path != null && heights != null) {
       try {
@@ -45,7 +51,8 @@ class HillsOnMap {
     final style = await mountainStyle(
         mapPath: path,
         terrainPath: lines == null ? null : heights,
-        dark: dark);
+        dark: dark,
+        calm: calm);
     if (_closed || !wanted()) {
       await lines?.close();
       return null;

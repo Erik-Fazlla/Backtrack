@@ -53,7 +53,8 @@ class _Journey3dScreenState extends State<Journey3dScreen> {
         await repo.points(widget.journey.id),
         await repo.legs(widget.journey.id));
     final dark = widget.services.settings?.mapStyle == MapStyle.dark;
-    final layers = await mountainLayers3d(dark: dark);
+    final layers = await mountainLayers3d(
+        dark: dark, calm: widget.services.settings?.calmRoads ?? true);
     if (!mounted || pts.length < 2) return null;
     // The page runs under the phone's transparent navigation bar.
     final bottom = MediaQuery.viewPaddingOf(context).bottom;

@@ -27,6 +27,17 @@ void main() {
     expect(again.snapToPaths, isTrue);
   });
 
+  test('calm roads defaults on and persists', () async {
+    final dir = await Directory.systemTemp.createTemp('bt_calm');
+    final s = AppSettings(File('${dir.path}/settings.json'));
+    await s.load();
+    expect(s.calmRoads, isTrue);
+    await s.setCalmRoads(false);
+    final again = AppSettings(s.file);
+    await again.load();
+    expect(again.calmRoads, isFalse);
+  });
+
   test('turn-with-me and full map persist (default off)', () async {
     final f = File('${dir.path}/settings.json');
     final s = AppSettings(f);

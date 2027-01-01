@@ -13,6 +13,7 @@ Future<String> mountainStyle({
   required String? mapPath,
   required String? terrainPath,
   required bool dark,
+  bool calm = false,
   Future<String> Function(String asset)? load,
 }) async {
   final style = jsonDecode(
@@ -34,41 +35,79 @@ Future<String> mountainStyle({
     };
   }
   style['layers'] = _mountain(style['layers'] as List,
-      dark: dark, hills: terrainPath != null, tiled: false);
+      dark: dark, calm: calm, hills: terrainPath != null, tiled: false);
   return jsonEncode(style);
 }
 
 /// The same layers for the 3D view, which gets its height lines as tiles.
-Future<List<Object?>> mountainLayers3d({required bool dark}) async => _mountain(
+Future<List<Object?>> mountainLayers3d(
+        {required bool dark, bool calm = false}) async =>
+    _mountain(
       jsonDecode(await rootBundle
           .loadString('assets/map/${dark ? 'dark' : 'light'}.json')) as List,
       dark: dark,
+      calm: calm,
       hills: true,
       tiled: true,
     );
 
 typedef _Colors = ({
-  String ground, String wood, String green, String water, String road,
-  String roadEdge, String path, String text, String halo, String building,
+  String ground, String wood, String green, String water, String text, String halo, String building,
   String line, String shadow, String lit,
 });
 
 const _Colors _day = (
   ground: '#F4F6F1', wood: '#CFE4BE', green: '#E2EED3', water: '#8CC8E4',
-  road: '#FFFFFF', roadEdge: '#8B958F', path: '#5D4A3A', text: '#14241C',
+  text: '#14241C',
   halo: '#FFFFFF', building: '#CFD2CB', line: '#B4743F', shadow: '#3D5146',
   lit: '#FFFFFF',
 );
 const _Colors _night = (
   ground: '#0B0E0D', wood: '#14301F', green: '#14241C', water: '#154A63',
-  road: '#6B7570', roadEdge: '#0B0E0D', path: '#B4BEB9', text: '#F1F5F3',
+  text: '#F1F5F3',
   halo: '#000000', building: '#1B201E', line: '#8AA094', shadow: '#000000',
   lit: '#42514A',
 );
 
+/// Roads from far and from near: many small streets close together are only
+/// noise, the same street in front of you is what you look for.
+typedef _Roads = ({
+  String main, String mainEdge,
+  String smallFar, String small, String edgeFar, String edge,
+  String path, double pathWidth,
+});
+
+const _Roads _dayRoads = (
+  main: '#FFFFFF', mainEdge: '#8B958F',
+  smallFar: '#FFFFFF', small: '#FFFFFF', edgeFar: '#C9CFCA', edge: '#8B958F',
+  path: '#5D4A3A', pathWidth: 1.6,
+);
+const _Roads _dayCalm = (
+  main: '#FFFFFF', mainEdge: '#B9C1BB',
+  smallFar: '#FAFBF8', small: '#FFFFFF', edgeFar: '#E0E4DE', edge: '#CBD1CB',
+  path: '#6B5644', pathWidth: 1.5,
+);
+const _Roads _nightRoads = (
+  main: '#6B7570', mainEdge: '#0B0E0D',
+  smallFar: '#39413D', small: '#6B7570', edgeFar: '#0B0E0D', edge: '#0B0E0D',
+  path: '#B4BEB9', pathWidth: 1.6,
+);
+const _Roads _nightCalm = (
+  main: '#4A544F', mainEdge: '#0B0E0D',
+  smallFar: '#212725', small: '#46504B', edgeFar: '#0B0E0D', edge: '#0B0E0D',
+  path: '#A3AEA8', pathWidth: 1.5,
+);
+
+List<Object> _near(Object far, Object near, {double by = 14.2}) =>
+    ['interpolate', ['linear'], ['zoom'], 12.2, far, by, near];
+
 List<Object?> _mountain(List<Object?> layers,
-    {required bool dark, required bool hills, required bool tiled}) {
+    {required bool dark,
+    required bool calm,
+    required bool hills,
+    required bool tiled}) {
   final c = dark ? _night : _day;
+  final r = dark ? (calm ? _nightCalm : _nightRoads) : (calm ? _dayCalm : _dayRoads);
   final out = <Object?>[];
   var hillsIn = !hills;
   for (final l in layers) {
@@ -95,14 +134,19 @@ List<Object?> _mountain(List<Object?> layers,
         paint['line-color'] = c.water;
       case 'line' when id.startsWith('roads'):
         final path = id.endsWith('_other');
+        final small = id.contains('minor');
         paint['line-color'] = id.contains('casing')
-            ? c.roadEdge
+            ? (small ? _near(r.edgeFar, r.edge) : r.mainEdge)
             : path
-                ? c.path
-                : c.road;
-        // Footpaths as on a paper map: dashed.
+                ? r.path
+                : small
+                    ? _near(r.smallFar, r.small)
+                    : r.main;
+        // Footpaths as on a paper map: dashed. Faint only from far: on a
+        // mountain they are what you look for, calm roads or not.
         if (path) {
-          paint['line-width'] = 1.6;
+          paint['line-width'] = _near(0.6, r.pathWidth, by: 13.2);
+          paint['line-opacity'] = _near(0.35, 1, by: 13.2);
           paint['line-dasharray'] = [3, 2];
         }
       case 'symbol':

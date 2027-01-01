@@ -95,7 +95,7 @@ class JourneysMapScreenState extends State<JourneysMapScreen> {
   }
 
   Future<void> _restyle() async {
-    final want = HillsOnMap.lookFor(widget.services.maps, dark: _dark);
+    final want = HillsOnMap.lookFor(widget.services.maps, widget.services.settings);
     if (want == _styleOf) return;
     _styleOf = want;
     final style = await _hillLines.restyle(want, () => mounted && want == _styleOf);
@@ -257,7 +257,8 @@ class JourneysMapScreenState extends State<JourneysMapScreen> {
   Future<String?> _scene(MapFiles files) async {
     final at = _land?.at;
     if (at == null) return null;
-    final layers = await mountainLayers3d(dark: _dark);
+    final layers = await mountainLayers3d(
+        dark: _dark, calm: widget.services.settings?.calmRoads ?? true);
     if (!mounted) return null;
     return 'showJourneys(${jsonEncode({
           'journeys': _geoJson(),

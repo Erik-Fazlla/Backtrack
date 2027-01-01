@@ -276,6 +276,16 @@ class _RecordScreenState extends State<RecordScreen> {
               ),
               const SizedBox(height: 8),
               SwitchListTile(
+                key: const Key('calm_roads'),
+                value: s.calmRoads,
+                onChanged: s.setCalmRoads,
+                title: const Text('Calm roads'),
+                subtitle: const Text(
+                  'Softer streets, so your trail stands out. Footpaths stay '
+                  'clear when you zoom in.',
+                ),
+              ),
+              SwitchListTile(
                 key: const Key('snap_to_paths'),
                 value: s.snapToPaths,
                 onChanged: s.setSnapToPaths,
@@ -615,6 +625,8 @@ class _RecordScreenState extends State<RecordScreen> {
     return FilledButton.styleFrom(
       backgroundColor: cs.surfaceContainerLow,
       foregroundColor: cs.onSurface,
+      // "Saved" on the full-screen map: not see-through.
+      disabledBackgroundColor: cs.surfaceContainerLow,
       side: BorderSide(color: cs.outline),
       textStyle: Look.button.copyWith(fontSize: 17),
     );

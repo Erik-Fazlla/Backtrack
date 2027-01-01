@@ -315,8 +315,7 @@ class _TrailViewState extends State<TrailView> {
 
   Future<void> _restyle() async {
     if (!widget.showTiles) return;
-    final want = HillsOnMap.lookFor(widget.maps,
-        dark: widget.settings?.mapStyle == MapStyle.dark);
+    final want = HillsOnMap.lookFor(widget.maps, widget.settings);
     if (want == _styleOf) return;
     _styleOf = want;
     final style = await _hills.restyle(want, () => mounted && want == _styleOf);

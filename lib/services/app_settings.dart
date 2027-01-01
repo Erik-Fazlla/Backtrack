@@ -18,6 +18,10 @@ class AppSettings extends ChangeNotifier {
   bool _snapToPaths = false;
   bool get snapToPaths => _snapToPaths;
 
+  /// Streets drawn softly, so the trail stands out.
+  bool _calmRoads = true;
+  bool get calmRoads => _calmRoads;
+
   /// Offer the "turn the map with me" mode on the compass button.
   bool _turnWithMe = false;
   bool get turnWithMe => _turnWithMe;
@@ -46,6 +50,7 @@ class AppSettings extends ChangeNotifier {
         orElse: () => MapStyle.light,
       );
       _snapToPaths = j['snapToPaths'] == true;
+      _calmRoads = j['calmRoads'] != false;
       _turnWithMe = j['turnWithMe'] == true;
       _fullMap = j['fullMap'] == true;
       _howSeen = j['howSeen'] == true;
@@ -63,6 +68,12 @@ class AppSettings extends ChangeNotifier {
   Future<void> setSnapToPaths(bool v) async {
     if (v == _snapToPaths) return;
     _snapToPaths = v;
+    await _save();
+  }
+
+  Future<void> setCalmRoads(bool v) async {
+    if (v == _calmRoads) return;
+    _calmRoads = v;
     await _save();
   }
 
@@ -85,6 +96,7 @@ class AppSettings extends ChangeNotifier {
         jsonEncode({
           'mapStyle': _mapStyle.name,
           'snapToPaths': _snapToPaths,
+          'calmRoads': _calmRoads,
           'turnWithMe': _turnWithMe,
           'fullMap': _fullMap,
           'howSeen': _howSeen,
