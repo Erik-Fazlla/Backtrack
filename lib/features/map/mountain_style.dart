@@ -72,29 +72,34 @@ const _Colors _night = (
 /// Roads from far and from near: many small streets close together are only
 /// noise, the same street in front of you is what you look for.
 typedef _Roads = ({
-  String main, String mainEdge,
+  String highwayFar, String highway,
+  String mainFar, String main, String mainEdgeFar, String mainEdge,
   String smallFar, String small, String edgeFar, String edge,
   String path, double pathWidth,
 });
 
 const _Roads _dayRoads = (
-  main: '#FFFFFF', mainEdge: '#8B958F',
+  highwayFar: '#FFFFFF', highway: '#FFFFFF',
+  mainFar: '#FFFFFF', main: '#FFFFFF', mainEdgeFar: '#8B958F', mainEdge: '#8B958F',
   smallFar: '#FFFFFF', small: '#FFFFFF', edgeFar: '#C9CFCA', edge: '#8B958F',
   path: '#5D4A3A', pathWidth: 1.6,
 );
 const _Roads _dayCalm = (
-  main: '#FFFFFF', mainEdge: '#B9C1BB',
-  smallFar: '#FAFBF8', small: '#FFFFFF', edgeFar: '#E0E4DE', edge: '#CBD1CB',
+  highwayFar: '#FFFFFF', highway: '#FFFFFF',
+  mainFar: '#FBFCFA', main: '#FFFFFF', mainEdgeFar: '#DADFD8', mainEdge: '#CBD1CA',
+  smallFar: '#F4F6F1', small: '#FDFDFC', edgeFar: '#EBEEE8', edge: '#D8DDD6',
   path: '#6B5644', pathWidth: 1.5,
 );
 const _Roads _nightRoads = (
-  main: '#6B7570', mainEdge: '#0B0E0D',
+  highwayFar: '#6B7570', highway: '#6B7570',
+  mainFar: '#6B7570', main: '#6B7570', mainEdgeFar: '#0B0E0D', mainEdge: '#0B0E0D',
   smallFar: '#39413D', small: '#6B7570', edgeFar: '#0B0E0D', edge: '#0B0E0D',
   path: '#B4BEB9', pathWidth: 1.6,
 );
 const _Roads _nightCalm = (
-  main: '#4A544F', mainEdge: '#0B0E0D',
-  smallFar: '#212725', small: '#46504B', edgeFar: '#0B0E0D', edge: '#0B0E0D',
+  highwayFar: '#333B37', highway: '#3C4541',
+  mainFar: '#232927', main: '#343C38', mainEdgeFar: '#0B0E0D', mainEdge: '#0B0E0D',
+  smallFar: '#131716', small: '#3A443F', edgeFar: '#0B0E0D', edge: '#0B0E0D',
   path: '#A3AEA8', pathWidth: 1.5,
 );
 
@@ -136,12 +141,14 @@ List<Object?> _mountain(List<Object?> layers,
         final path = id.endsWith('_other');
         final small = id.contains('minor');
         paint['line-color'] = id.contains('casing')
-            ? (small ? _near(r.edgeFar, r.edge) : r.mainEdge)
+            ? (small ? _near(r.edgeFar, r.edge) : _near(r.mainEdgeFar, r.mainEdge))
             : path
                 ? r.path
                 : small
                     ? _near(r.smallFar, r.small)
-                    : r.main;
+                    : id.contains('highway')
+                        ? _near(r.highwayFar, r.highway)
+                        : _near(r.mainFar, r.main);
         // Footpaths as on a paper map: dashed. Faint only from far: on a
         // mountain they are what you look for, calm roads or not.
         if (path) {
