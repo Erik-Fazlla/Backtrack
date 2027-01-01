@@ -10,7 +10,7 @@ html,body,#map{margin:0;height:100%;background:#cfe3f5;overflow:hidden}
 .dot{width:16px;height:16px;border-radius:50%;border:3px solid #fff;box-shadow:0 1px 5px #0007}
 .maplibregl-ctrl-attrib{font-size:10px}
 .maplibregl-ctrl-bottom-right{margin-bottom:var(--bottom,0px)}
-.maplibregl-ctrl-top-right{margin-top:54px}
+.maplibregl-ctrl-top-right{margin-top:var(--top,54px)}
 </style>
 </head>
 <body>
@@ -24,16 +24,11 @@ const base = location.origin;
 let map, home;
 
 // The landscape with [lines] on it: called by the app once the page is up.
-const open = async ({view, source, lines, dark, mapMaxZoom, terrainMaxZoom, height, bottom, credits}) => {
+const open = ({view, source, lines, layers, dark, mapMaxZoom, terrainMaxZoom, height, top, bottom, credits}) => {
+  if (top) document.documentElement.style.setProperty('--top', `${top}px`);
   document.documentElement.style.setProperty('--bottom', `${bottom ?? 0}px`);
-  const layers = await (await fetch(`${base}/style/${dark ? 'dark' : 'light'}.json`)).json();
-  const firstRoad = layers.findIndex(l => l.id.startsWith('roads_'));
   // Last: over the street names, which otherwise break up the lines.
   layers.push(...lines);
-  layers.splice(firstRoad, 0, {
-    id: 'hills', type: 'hillshade', source: 'hills',
-    paint: {'hillshade-exaggeration': 0.55, 'hillshade-shadow-color': dark ? '#000' : '#4b5a52'},
-  });
   const dem = {type: 'raster-dem', tiles: [`${base}/terrain/{z}/{x}/{y}`], encoding: 'terrarium',
     tileSize: 512, maxzoom: terrainMaxZoom, attribution: '© Mapterhorn'};
   map = new gl.Map({
@@ -45,12 +40,13 @@ const open = async ({view, source, lines, dark, mapMaxZoom, terrainMaxZoom, heig
         protomaps: {type: 'vector', tiles: [`${base}/map/{z}/{x}/{y}`], maxzoom: mapMaxZoom,
           attribution: '© OpenStreetMap, Protomaps'},
         ground: dem, hills: {...dem, attribution: ''},
+        'hill-lines': {type: 'vector', tiles: [`${base}/hills/{z}/{x}/{y}`], minzoom: 11, maxzoom: 13},
         trail: {type: 'geojson', data: source},
       },
       layers,
       terrain: {source: 'ground', exaggeration: height ?? 1.5},
       sky: dark
-        ? {'sky-color': '#0b1626', 'horizon-color': '#24364d', 'fog-color': '#1b2838', 'fog-ground-blend': 0.7}
+        ? {'sky-color': '#05080a', 'horizon-color': '#1d2925', 'fog-color': '#0b0e0d', 'fog-ground-blend': 0.7}
         : {'sky-color': '#7db8ec', 'horizon-color': '#dcecf8', 'fog-color': '#e6eef4', 'fog-ground-blend': 0.7},
     },
   });
@@ -121,7 +117,7 @@ window.showJourneys = async ({journeys, at, picked, ...rest}) => {
   };
   window.setJourneys = data => map.getSource('trail').setData(data);
   window.fit = ([w, s, e, n]) => map.fitBounds([[w, s], [e, n]],
-    {padding: {top: 90, bottom: 70, left: 40, right: 40}, maxZoom: 17, pitch: 60, bearing: map.getBearing(), duration: 900});
+    {padding: {top: 130, bottom: 70, left: 40, right: 40}, maxZoom: 17, pitch: 60, bearing: map.getBearing(), duration: 900});
   if (map.isStyleLoaded()) window.pick(picked); else map.once('style.load', () => window.pick(picked));
 };
 window.setHeight = x => map?.setTerrain({source: 'ground', exaggeration: x});

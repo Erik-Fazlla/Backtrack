@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
 
 import '../../app_services.dart';
+import '../../look.dart';
 import '../../services/journey_repo.dart';
+import '../../services/mini_maps.dart';
 import 'category_editor.dart';
 import 'format.dart';
 import 'journey_detail_screen.dart';
+import 'journey_numbers.dart';
+import 'mini_map_view.dart';
 
 /// All saved journeys as a list: search, filter by category, sort.
 /// "+ New" adds a category; long-press a chip to rename, recolour or delete.
@@ -17,6 +21,7 @@ class LibraryScreen extends StatefulWidget {
 }
 
 class _LibraryScreenState extends State<LibraryScreen> {
+  late final _miniMaps = MiniMaps(widget.services.repo, widget.services.maps);
   JourneyRepo get repo => widget.services.repo;
   final _search = TextEditingController();
   final Set<int> _cats = {};
@@ -137,7 +142,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final byId = {for (final c in _categories) c.id: c};
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Library'),
+        title: const Text('Library', style: TextStyle(fontSize: 30)),
         actions: [
           PopupMenuButton<JourneySort>(
             tooltip: 'Sort',
@@ -240,11 +245,16 @@ class _LibraryScreenState extends State<LibraryScreen> {
                           return _JourneyCard(
                             journey: j,
                             category: c,
+                            map: _miniMaps.of(j),
                             onTap: () => Navigator.push(
                               context,
                               MaterialPageRoute(
-                                builder: (_) => JourneyDetailScreen(
-                                    services: widget.services, journeyId: j.id),
+                                builder: (_) => Look(
+                                  services: widget.services,
+                                  child: JourneyDetailScreen(
+                                      services: widget.services,
+                                      journeyId: j.id),
+                                ),
                               ),
                             ),
                           );
@@ -259,68 +269,57 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
 class _JourneyCard extends StatelessWidget {
   const _JourneyCard(
-      {required this.journey, required this.category, required this.onTap});
+      {required this.journey,
+      required this.category,
+      required this.map,
+      required this.onTap});
   final Journey journey;
   final Category? category;
+  final Future<MiniMap> map;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     final color = colorOf(category?.color ?? 0xFF7F8C8D);
+    final dim = Theme.of(context).colorScheme.onSurfaceVariant;
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
-        child: Row(
-          children: [
-            Container(width: 6, height: 84, color: color),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(journey.name,
-                        style: t.titleMedium?.copyWith(fontWeight: FontWeight.w600),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis),
-                    Text('${category?.name ?? '—'} · ${formatDate(journey.startedAt)}',
-                        style: t.bodySmall),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 14,
-                      children: [
-                        _Stat(Icons.straighten, formatDistance(journey.distanceM)),
-                        _Stat(Icons.timer_outlined, formatDuration(journey.durationS)),
-                        _Stat(Icons.trending_up, '${journey.gainM.toStringAsFixed(0)} m'),
-                      ],
-                    ),
-                  ],
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 116),
+                child: SizedBox(
+                    width: 116, child: MiniMapView(map: map, color: color)),
+              ),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 10, 12, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(journey.name,
+                          style: t.titleMedium?.copyWith(height: 1.15),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis),
+                      Text(
+                          '${category?.name ?? '—'} · ${formatDate(journey.startedAt)}',
+                          style: TextStyle(color: dim)),
+                      const Spacer(),
+                      const SizedBox(height: 8),
+                      JourneyNumbers(journey),
+                    ],
+                  ),
                 ),
               ),
-            ),
-            const Icon(Icons.chevron_right),
-            const SizedBox(width: 8),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
-}
-
-class _Stat extends StatelessWidget {
-  const _Stat(this.icon, this.text);
-  final IconData icon;
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 16),
-          const SizedBox(width: 4),
-          Text(text, style: Theme.of(context).textTheme.labelLarge),
-        ],
-      );
 }

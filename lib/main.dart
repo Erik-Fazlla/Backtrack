@@ -9,6 +9,7 @@ import 'features/follow/follow_bar.dart';
 import 'features/journeys/journeys_map_screen.dart';
 import 'features/journeys/library_screen.dart';
 import 'features/record/record_screen.dart';
+import 'look.dart';
 import 'services/app_settings.dart';
 import 'services/chip_gps.dart';
 import 'services/gps_monitor.dart';
@@ -260,8 +261,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
             services: s,
             showTiles: s.showTiles,
           ),
-          LibraryScreen(services: s),
-          _mapOpened ? JourneysMapScreen(services: s) : const SizedBox(),
+          Look(services: s, child: LibraryScreen(services: s)),
+          _mapOpened
+              ? Look(services: s, child: JourneysMapScreen(services: s))
+              : const SizedBox(),
         ],
       ),
       // Full-screen map on the Record tab hides the tab bar.
@@ -269,7 +272,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         s,
         (_tab == 0 && (s.settings?.fullMap ?? false))
           ? null
-          : NavigationBar(
+          : _lookOfTab(NavigationBar(
               selectedIndex: _tab,
               onDestinationSelected: (i) => setState(() {
                 _tab = i;
@@ -292,10 +295,14 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                   label: 'Map',
                 ),
               ],
-            ),
+            )),
       ),
     );
   }
+
+  /// The tab bar matches the screen above it.
+  Widget _lookOfTab(Widget bar) =>
+      _tab == 0 ? bar : Look(services: widget.services, child: bar);
 
   /// While guiding, a bar above the tabs leads back to the guiding screen.
   Widget? _bottom(AppServices s, Widget? tabs) {

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
@@ -7,13 +8,17 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 import '../../app_services.dart';
 import '../../core/drawn_once.dart';
 import '../../core/route.dart';
+import '../../look.dart';
 import '../../services/app_settings.dart';
 import '../../services/journey_repo.dart';
+import '../../services/hill_lines.dart';
 import '../../services/map_files.dart';
-import '../map/engine_style.dart';
+import '../map/engine_style.dart' show maxMapZoom, minMapZoom;
+import '../map/mountain_style.dart';
 import '../map/terrain_3d.dart';
 import 'format.dart';
 import 'journey_detail_screen.dart';
+import 'journey_numbers.dart';
 import 'journey_picker.dart';
 
 /// Every saved journey drawn on one map in its category colour.
@@ -63,8 +68,15 @@ class JourneysMapScreenState extends State<JourneysMapScreen> {
   final _hills = GlobalKey<Terrain3dState>();
   int _loads = 0;
 
+  /// Height lines on the flat map, and the tiles they are drawn for.
+  HillLines? _hillLines;
+  Set<HillTile> _hillsShown = const {};
+  int _hillLoads = 0;
+
+  bool get _dark => widget.services.settings?.mapStyle == MapStyle.dark;
+
   /// What the current style was built from, so it is rebuilt only on change.
-  (String?, bool)? _styleOf;
+  (String?, String?, bool)? _styleOf;
   String? _style;
 
   @override
@@ -82,22 +94,61 @@ class JourneysMapScreenState extends State<JourneysMapScreen> {
     widget.services.journeysChanged.removeListener(_load);
     widget.services.maps?.removeListener(_restyle);
     widget.services.settings?.removeListener(_restyle);
+    _hillLines?.close();
     super.dispose();
   }
 
   Future<void> _restyle() async {
-    final want = (
-      widget.services.maps?.active?.path,
-      widget.services.settings?.mapStyle == MapStyle.dark,
-    );
+    final map = widget.services.maps?.active;
+    final ground = map == null
+        ? null
+        : widget.services.maps?.terrainFor(
+            (map.minLat + map.maxLat) / 2, (map.minLon + map.maxLon) / 2);
+    final want = (map?.path, ground?.path, _dark);
     if (want == _styleOf) return;
     _styleOf = want;
-    final style = await engineStyle(mapPath: want.$1, dark: want.$2);
-    if (!mounted || want != _styleOf) return;
+    final style = await mountainStyle(
+        mapPath: want.$1, terrainPath: want.$2, dark: want.$3);
+    final hills = want.$1 == null || want.$2 == null
+        ? null
+        : await HillLines.open(want.$2!);
+    if (!mounted || want != _styleOf) return hills?.close();
+    await _hillLines?.close();
+    _hillLines = hills;
+    _hillsShown = const {};
     setState(() {
       _style = style;
       _styleReady = false;
     });
+  }
+
+  /// Height lines for what is on screen and a little around it. Not when
+  /// looking from far: they would only be a blur.
+  Future<void> _drawHills() async {
+    final map = _map, hills = _hillLines;
+    if (map == null || hills == null || !_styleReady || _land != null) return;
+    final mine = ++_hillLoads;
+    final zoom = map.cameraPosition?.zoom ?? 0;
+    final b = await map.getVisibleRegion();
+    final south = b.southwest.latitude, north = b.northeast.latitude;
+    final west = b.southwest.longitude, east = b.northeast.longitude;
+    List<HillTile> around(double part) => zoom < 10.3
+        ? const []
+        : HillLines.cover(
+            south - (north - south) * part,
+            west - (east - west) * part,
+            north + (north - south) * part,
+            east + (east - west) * part,
+            (zoom + 0.3).floor());
+    if (_hillsShown.isNotEmpty && _hillsShown.containsAll(around(0))) return;
+    final tiles = around(0.25);
+    if (tiles.isEmpty && _hillsShown.isEmpty) return;
+    final clock = Stopwatch()..start();
+    final lines = await hills.geoJson(tiles);
+    if (!mounted || mine != _hillLoads || hills != _hillLines) return;
+    _hillsShown = tiles.toSet();
+    await map.setGeoJsonSource(hillLinesSource, lines);
+    debugPrint('[hills] ${tiles.length} tiles in ${clock.elapsedMilliseconds} ms');
   }
 
   Future<void> _load() async {
@@ -183,6 +234,8 @@ class JourneysMapScreenState extends State<JourneysMapScreen> {
       );
     }
     _styleReady = true;
+    _hillsShown = const {};
+    unawaited(_drawHills());
     await _highlight();
     if (!_fitted) await _fitAll();
   }
@@ -245,11 +298,14 @@ class JourneysMapScreenState extends State<JourneysMapScreen> {
     if (at == null) return;
     await _map?.moveCamera(CameraUpdate.newCameraPosition(CameraPosition(
         target: LatLng(at.lat, at.lon), zoom: at.zoom, bearing: at.bearing)));
+    await _drawHills();
   }
 
   Future<String?> _scene(MapFiles files) async {
     final at = _land?.at;
     if (at == null) return null;
+    final layers = await mountainLayers3d(dark: _dark);
+    if (!mounted) return null;
     return 'showJourneys(${jsonEncode({
           'journeys': _geoJson(),
           'at': {
@@ -258,7 +314,9 @@ class JourneysMapScreenState extends State<JourneysMapScreen> {
             'bearing': at.bearing,
           },
           'picked': _picker.selected ?? -1,
-          'dark': widget.services.settings?.mapStyle == MapStyle.dark,
+          'layers': layers,
+          'top': MediaQuery.paddingOf(context).top + 60,
+          'dark': _dark,
           'mapMaxZoom': files.mapMaxZoom,
           'terrainMaxZoom': files.terrainMaxZoom,
         })})';
@@ -329,7 +387,7 @@ class JourneysMapScreenState extends State<JourneysMapScreen> {
       LatLngBounds(southwest: LatLng(s, w), northeast: LatLng(n, e)),
       left: 40,
       right: 40,
-      top: 70,
+      top: 130,
       bottom: 60,
     ));
   }
@@ -360,8 +418,10 @@ class JourneysMapScreenState extends State<JourneysMapScreen> {
     _highlight();
   }
 
-  void _open(Widget screen) =>
-      Navigator.push(context, MaterialPageRoute<void>(builder: (_) => screen));
+  void _open(Widget screen) => Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+          builder: (_) => Look(services: widget.services, child: screen)));
 
   @override
   Widget build(BuildContext context) {
@@ -370,8 +430,8 @@ class JourneysMapScreenState extends State<JourneysMapScreen> {
         .firstOrNull
         ?.journey;
     final background = Theme.of(context).colorScheme.surfaceContainerLow;
+    final top = MediaQuery.paddingOf(context).top;
     return Scaffold(
-      appBar: AppBar(title: const Text('Map')),
       body: Stack(
         children: [
           Positioned.fill(child: ColoredBox(color: background)),
@@ -386,10 +446,11 @@ class JourneysMapScreenState extends State<JourneysMapScreen> {
               tiltGesturesEnabled: false,
               trackCameraPosition: true,
               compassViewPosition: CompassViewPosition.topRight,
-              compassViewMargins: const Point(12, 64),
+              compassViewMargins: Point(16, top + 64),
               attributionButtonPosition: AttributionButtonPosition.bottomLeft,
               onMapCreated: (c) => _map = c,
               onStyleLoadedCallback: _onStyleLoaded,
+              onCameraIdle: _drawHills,
               onMapClick: _onMapClick,
             ),
           if (_land case final land?)
@@ -406,7 +467,7 @@ class JourneysMapScreenState extends State<JourneysMapScreen> {
           Positioned(
             left: 0,
             right: 0,
-            top: 8,
+            top: top + 8,
             child: SizedBox(
               height: 44,
               child: ListView(
@@ -534,11 +595,12 @@ class _PickedCard extends StatelessWidget {
                 ),
               ],
             ),
-            Text('${formatDate(journey.startedAt)} · '
-                '${formatDistance(journey.distanceM)} · '
-                '${formatDuration(journey.durationS)} · '
-                '+${journey.gainM.toStringAsFixed(0)} m'),
+            Text(formatDate(journey.startedAt),
+                style: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant)),
             const SizedBox(height: 8),
+            JourneyNumbers(journey),
+            const SizedBox(height: 10),
             Row(
               children: [
                 FilledButton(onPressed: onOpen, child: const Text('Open')),

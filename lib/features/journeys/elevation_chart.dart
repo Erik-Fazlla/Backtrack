@@ -36,6 +36,18 @@ class ElevationChart extends StatelessWidget {
     return out;
   }
 
+  /// The next round number: 1, 2 or 5 and its tens.
+  static double _roundStep(double v) {
+    var ten = 0.1;
+    while (ten * 10 <= v) {
+      ten *= 10;
+    }
+    for (final n in [1, 2, 5]) {
+      if (ten * n >= v) return ten * n;
+    }
+    return ten * 10;
+  }
+
   @override
   Widget build(BuildContext context) {
     if (profile.length < 2) {
@@ -53,6 +65,8 @@ class ElevationChart extends StatelessWidget {
     // Keep at least 20 m of vertical range so flat walks look flat.
     final pad = ((20 - (maxA - minA)) / 2).clamp(2, 20).toDouble();
     final km = profile.last.distanceM >= 1000;
+    final long = km ? profile.last.distanceM / 1000 : profile.last.distanceM;
+    final step = _roundStep(long / 4);
     return SizedBox(
       height: 170,
       child: LineChart(
@@ -87,10 +101,18 @@ class ElevationChart extends StatelessWidget {
             bottomTitles: AxisTitles(
               sideTitles: SideTitles(
                 showTitles: true,
-                reservedSize: 22,
-                getTitlesWidget: (v, meta) => Text(
-                    km ? '${v.toStringAsFixed(1)} km' : '${v.toStringAsFixed(0)} m',
-                    style: t.labelSmall),
+                reservedSize: 28,
+                // About four labels: more run into each other.
+                interval: step,
+                maxIncluded: false,
+                getTitlesWidget: (v, meta) => SideTitleWidget(
+                  meta: meta,
+                  child: Text(
+                      km
+                          ? '${v.toStringAsFixed(1)} km'
+                          : '${v.toStringAsFixed(0)} m',
+                      style: t.labelSmall),
+                ),
               ),
             ),
           ),

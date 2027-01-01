@@ -19,8 +19,15 @@ void main() {
     final f = await MapFiles.open(
         mapPath: map,
         terrainPath: heights,
-        asset: (p) => File(p).readAsBytes());
+        asset: (p) => File(p).readAsBytes(),
+        hillLines: (z, x, y) async =>
+            z == 13 ? [1, 2, 3] : throw StateError('broken'));
     addTearDown(f.close);
+    // Height lines: made on request; a failure is a map without them.
+    expect((await f.read('/hills/13/1/1')).bytes, [1, 2, 3]);
+    final none = await f.read('/hills/12/1/1');
+    expect(none.status, 200);
+    expect(none.bytes, isEmpty);
     final page = await f.read('/map3d/index.html');
     expect((page.status, page.type), (200, 'text/html'));
     expect((await f.read('/map3d/maplibre-gl-worker.mjs')).status, 200);

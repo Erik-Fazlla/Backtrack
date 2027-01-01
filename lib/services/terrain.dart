@@ -43,6 +43,35 @@ class Terrain {
         (c * (1 - fx) + d * fx) * fy;
   }
 
+  /// Zoom of the height data.
+  int get zoom => _archive.maxZoom;
+
+  /// [side] x [side] heights from sample ([x], [y]) of the whole world's grid
+  /// (512 samples to a tile), one every [step]. NaN where there is no data.
+  Future<Float32List> grid(int x, int y, int side, int step) async {
+    const size = 512;
+    final out = Float32List(side * side)..fillRange(0, side * side, double.nan);
+    final last = (side - 1) * step;
+    for (var ty = y ~/ size; ty <= (y + last) ~/ size; ty++) {
+      for (var tx = x ~/ size; tx <= (x + last) ~/ size; tx++) {
+        final tile = await _tile(tx, ty);
+        if (tile == null || tile.size != size) continue;
+        for (var j = 0; j < side; j++) {
+          final py = y + j * step - ty * size;
+          if (py < 0 || py >= size) continue;
+          for (var i = 0; i < side; i++) {
+            final px = x + i * step - tx * size;
+            if (px >= 0 && px < size) out[j * side + i] = tile.at(px, py);
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  /// Lets go of the height pictures read so far (1 MB each).
+  void forget() => _tiles.clear();
+
   Future<_Tile?> _tile(int x, int y) => _tiles[(x, y)] ??= _load(x, y);
 
   Future<_Tile?> _load(int x, int y) async {

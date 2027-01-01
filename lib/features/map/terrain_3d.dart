@@ -6,6 +6,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../services/hill_lines.dart';
 import '../../services/map_files.dart';
 
 /// The 3D landscape, drawn by a web page from the offline map and height
@@ -35,6 +36,7 @@ class Terrain3d extends StatefulWidget {
 class Terrain3dState extends State<Terrain3d> {
   MethodChannel? _channel;
   MapFiles? _files;
+  HillLines? _hills;
   bool _ready = false;
   String? _error;
   Timer? _slow;
@@ -50,17 +52,24 @@ class Terrain3dState extends State<Terrain3d> {
     _slow?.cancel();
     _channel?.setMethodCallHandler(null);
     _files?.close();
+    _hills?.close();
     super.dispose();
   }
 
   Future<void> _open() async {
     try {
+      final hills = await HillLines.open(widget.terrainPath);
       final files = await MapFiles.open(
         mapPath: widget.mapPath,
         terrainPath: widget.terrainPath,
         asset: (p) async => Uint8List.sublistView(await rootBundle.load(p)),
+        hillLines: (z, x, y) => hills.vectorTile((z: z, x: x, y: y)),
       );
-      if (!mounted) return files.close();
+      if (!mounted) {
+        await hills.close();
+        return files.close();
+      }
+      _hills = hills;
       setState(() => _files = files);
       _slow = Timer(const Duration(seconds: 25), () {
         if (mounted && !_ready) {

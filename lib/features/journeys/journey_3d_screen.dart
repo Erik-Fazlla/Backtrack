@@ -11,6 +11,7 @@ import '../../services/journey_repo.dart';
 import '../../services/map_files.dart';
 import '../../services/offline_maps.dart';
 import '../map/map_geometry.dart';
+import '../map/mountain_style.dart';
 import '../map/terrain_3d.dart';
 import '../map/trail_view.dart';
 
@@ -51,6 +52,8 @@ class _Journey3dScreenState extends State<Journey3dScreen> {
         widget.services,
         await repo.points(widget.journey.id),
         await repo.legs(widget.journey.id));
+    final dark = widget.services.settings?.mapStyle == MapStyle.dark;
+    final layers = await mountainLayers3d(dark: dark);
     if (!mounted || pts.length < 2) return null;
     // The page runs under the phone's transparent navigation bar.
     final bottom = MediaQuery.viewPaddingOf(context).bottom;
@@ -67,7 +70,8 @@ class _Journey3dScreenState extends State<Journey3dScreen> {
             back: hex(TrailView.backColor),
             width: 5.5,
           ),
-          'dark': widget.services.settings?.mapStyle == MapStyle.dark,
+          'layers': layers,
+          'dark': dark,
           'mapMaxZoom': files.mapMaxZoom,
           'terrainMaxZoom': files.terrainMaxZoom,
           'height': _height,

@@ -4,6 +4,7 @@ import '../../app_services.dart';
 import '../../core/elevation.dart';
 import '../../core/geo.dart';
 import '../../core/route.dart';
+import '../../look.dart';
 import '../../services/display_trail.dart';
 import '../../services/ground_altitude.dart';
 import '../../services/journey_repo.dart';
@@ -180,10 +181,13 @@ class _JourneyDetailScreenState extends State<JourneyDetailScreen> {
                 onPressed: () => Navigator.push(
                       context,
                       MaterialPageRoute(
-                        builder: (_) => Journey3dScreen(
-                            services: widget.services,
-                            journey: j,
-                            color: color),
+                        builder: (_) => Look(
+                          services: widget.services,
+                          child: Journey3dScreen(
+                              services: widget.services,
+                              journey: j,
+                              color: color),
+                        ),
                       ),
                     )),
           IconButton(
