@@ -58,7 +58,6 @@ void main() {
     await tester.pump();
     expect(find.text('Evening'), findsOneWidget);
     expect(find.text('1 of 2'), findsOneWidget);
-    expect(find.text('3D'), findsNothing, reason: 'no height file here');
 
     await tester.tap(find.byTooltip('Next journey here'));
     await tester.pump();

@@ -10,6 +10,7 @@ html,body,#map{margin:0;height:100%;background:#cfe3f5;overflow:hidden}
 .dot{width:16px;height:16px;border-radius:50%;border:3px solid #fff;box-shadow:0 1px 5px #0007}
 .maplibregl-ctrl-attrib{font-size:10px}
 .maplibregl-ctrl-bottom-right{margin-bottom:var(--bottom,0px)}
+.maplibregl-ctrl-top-right{margin-top:54px}
 </style>
 </head>
 <body>
@@ -22,37 +23,29 @@ const tell = m => window.Backtrack?.postMessage(JSON.stringify(m));
 const base = location.origin;
 let map, home;
 
-// trail: [[lon,lat],...]; lines: GeoJSON parts with color, width, edge and
-// offset; called by the app once the page is up.
-window.showJourney = async ({trail, lines, dark, mapMaxZoom, terrainMaxZoom, height, bottom}) => {
+// The landscape with [lines] on it: called by the app once the page is up.
+const open = async ({view, source, lines, dark, mapMaxZoom, terrainMaxZoom, height, bottom, credits}) => {
   document.documentElement.style.setProperty('--bottom', `${bottom ?? 0}px`);
   const layers = await (await fetch(`${base}/style/${dark ? 'dark' : 'light'}.json`)).json();
-  const bounds = trail.reduce((b, p) => b.extend(p), new gl.LngLatBounds(trail[0], trail[0]));
   const firstRoad = layers.findIndex(l => l.id.startsWith('roads_'));
-  const line = id => ({id, type: 'line', source: 'trail', layout: {'line-cap': 'round', 'line-join': 'round'}});
-  // Last: over the street names, which otherwise break up the line.
-  layers.push(
-    {...line('trail-edge'), paint: {'line-color': '#fff', 'line-width': ['get', 'edge']}},
-    {...line('trail'), filter: ['!', ['has', 'gap']], paint: {'line-color': ['get', 'color'], 'line-width': ['get', 'width']}},
-    {id: 'trail-gap', type: 'line', source: 'trail', filter: ['has', 'gap'],
-      paint: {'line-color': ['get', 'color'], 'line-width': ['get', 'width'], 'line-dasharray': [1.5, 1.5]}});
+  // Last: over the street names, which otherwise break up the lines.
+  layers.push(...lines);
   layers.splice(firstRoad, 0, {
     id: 'hills', type: 'hillshade', source: 'hills',
     paint: {'hillshade-exaggeration': 0.55, 'hillshade-shadow-color': dark ? '#000' : '#4b5a52'},
   });
   const dem = {type: 'raster-dem', tiles: [`${base}/terrain/{z}/{x}/{y}`], encoding: 'terrarium',
     tileSize: 512, maxzoom: terrainMaxZoom, attribution: '© Mapterhorn'};
-  const options = {bounds, fitBoundsOptions: {padding: 60, maxZoom: 15.5}, pitch: 62, bearing: -25};
   map = new gl.Map({
-    container: 'map', ...options, maxPitch: 80, minZoom: 6, maxZoom: 18,
-    attributionControl: {compact: true},
+    container: 'map', ...view, maxPitch: 80, minZoom: 6, maxZoom: 18,
+    attributionControl: false,
     style: {
       version: 8, glyphs: `${base}/style/fonts/{fontstack}/{range}.pbf`,
       sources: {
         protomaps: {type: 'vector', tiles: [`${base}/map/{z}/{x}/{y}`], maxzoom: mapMaxZoom,
           attribution: '© OpenStreetMap, Protomaps'},
         ground: dem, hills: {...dem, attribution: ''},
-        trail: {type: 'geojson', data: lines},
+        trail: {type: 'geojson', data: source},
       },
       layers,
       terrain: {source: 'ground', exaggeration: height ?? 1.5},
@@ -60,6 +53,29 @@ window.showJourney = async ({trail, lines, dark, mapMaxZoom, terrainMaxZoom, hei
         ? {'sky-color': '#0b1626', 'horizon-color': '#24364d', 'fog-color': '#1b2838', 'fog-ground-blend': 0.7}
         : {'sky-color': '#7db8ec', 'horizon-color': '#dcecf8', 'fog-color': '#e6eef4', 'fog-ground-blend': 0.7},
     },
+  });
+  map.addControl(new gl.AttributionControl({compact: true}), credits ?? 'bottom-right');
+  map.once('idle', () => tell({ready: true}));
+  map.on('error', e => tell({error: String(e.error?.message ?? e)}));
+  window.map = map;
+};
+const line = (id, paint, more) => ({id, type: 'line', source: 'trail',
+  layout: {'line-cap': 'round', 'line-join': 'round'}, paint, ...more});
+
+// One journey. trail: [[lon,lat],...]; lines: GeoJSON parts with color, width
+// and edge.
+window.showJourney = async ({trail, lines, ...rest}) => {
+  const bounds = trail.reduce((b, p) => b.extend(p), new gl.LngLatBounds(trail[0], trail[0]));
+  await open({
+    ...rest, source: lines,
+    view: {bounds, fitBoundsOptions: {padding: 60, maxZoom: 15.5}, pitch: 62, bearing: -25},
+    lines: [
+      line('trail-edge', {'line-color': '#fff', 'line-width': ['get', 'edge']}),
+      line('trail', {'line-color': ['get', 'color'], 'line-width': ['get', 'width']},
+        {filter: ['!', ['has', 'gap']]}),
+      {id: 'trail-gap', type: 'line', source: 'trail', filter: ['has', 'gap'],
+        paint: {'line-color': ['get', 'color'], 'line-width': ['get', 'width'], 'line-dasharray': [1.5, 1.5]}},
+    ],
   });
   const dot = (c, p) => {
     const e = document.createElement('div');
@@ -69,9 +85,44 @@ window.showJourney = async ({trail, lines, dark, mapMaxZoom, terrainMaxZoom, hei
   dot('#2E9E4F', trail[0]);
   dot('#34495E', trail[trail.length - 1]);
   map.once('load', () => { home = {center: map.getCenter(), zoom: map.getZoom(), pitch: 62, bearing: -25}; });
-  map.once('idle', () => tell({ready: true}));
-  map.on('error', e => tell({error: String(e.error?.message ?? e)}));
-  window.map = map;
+};
+
+// All journeys, starting where the flat map was. journeys: GeoJSON with jid
+// and color; at: {center, zoom, bearing}; picked: a jid or -1.
+window.showJourneys = async ({journeys, at, picked, ...rest}) => {
+  const isPicked = ['==', ['get', 'jid'], picked];
+  await open({
+    ...rest, source: journeys, view: {...at, pitch: 0}, credits: 'bottom-left',
+    lines: [
+      line('all-edge', {'line-color': '#fff', 'line-width': 7}),
+      line('all', {'line-color': ['get', 'color'], 'line-width': 4}),
+      line('picked-edge', {'line-color': '#fff', 'line-width': 10}, {filter: isPicked}),
+      line('picked', {'line-color': ['get', 'color'], 'line-width': 6.5}, {filter: isPicked}),
+    ],
+  });
+  map.addControl(new gl.NavigationControl({showZoom: false, visualizePitch: true}), 'top-right');
+  const where = () => {
+    const c = map.getCenter();
+    tell({at: {lat: c.lat, lon: c.lng, zoom: map.getZoom(), bearing: map.getBearing()}});
+  };
+  map.on('moveend', where);
+  map.on('click', e => {
+    const r = 16, {x, y} = e.point;
+    const found = map.queryRenderedFeatures([[x - r, y - r], [x + r, y + r]], {layers: ['all']});
+    tell({tapped: [...new Set(found.map(f => f.properties.jid))]});
+  });
+  // Lean back once the ground is there: you see the flat map become hills.
+  map.once('idle', () => map.easeTo({pitch: 60, duration: 900}));
+  window.pick = id => {
+    const some = id >= 0;
+    map.setPaintProperty('all-edge', 'line-opacity', some ? 0 : 1);
+    map.setPaintProperty('all', 'line-opacity', some ? 0.28 : 1);
+    for (const l of ['picked-edge', 'picked']) map.setFilter(l, ['==', ['get', 'jid'], id]);
+  };
+  window.setJourneys = data => map.getSource('trail').setData(data);
+  window.fit = ([w, s, e, n]) => map.fitBounds([[w, s], [e, n]],
+    {padding: {top: 90, bottom: 70, left: 40, right: 40}, maxZoom: 17, pitch: 60, bearing: map.getBearing(), duration: 900});
+  if (map.isStyleLoaded()) window.pick(picked); else map.once('style.load', () => window.pick(picked));
 };
 window.setHeight = x => map?.setTerrain({source: 'ground', exaggeration: x});
 window.resetView = () => home && map.easeTo({...home, duration: 700});

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -8,9 +9,10 @@ import '../../core/drawn_once.dart';
 import '../../core/route.dart';
 import '../../services/app_settings.dart';
 import '../../services/journey_repo.dart';
+import '../../services/map_files.dart';
 import '../map/engine_style.dart';
+import '../map/terrain_3d.dart';
 import 'format.dart';
-import 'journey_3d_screen.dart';
 import 'journey_detail_screen.dart';
 import 'journey_picker.dart';
 
@@ -33,6 +35,13 @@ class _Track {
   late final points = [for (final p in parts) ...p];
 }
 
+/// The files the landscape is drawn from, and where it is being looked at.
+class _Land {
+  _Land(this.map, this.ground);
+  final String map, ground;
+  ({double lat, double lon, double zoom, double bearing})? at;
+}
+
 @visibleForTesting
 class JourneysMapScreenState extends State<JourneysMapScreen> {
   static const _source = 'journeys';
@@ -48,6 +57,10 @@ class JourneysMapScreenState extends State<JourneysMapScreen> {
   MapLibreMapController? _map;
   bool _styleReady = false;
   bool _fitted = false;
+
+  /// The same place as a landscape, over the flat map. Null: flat.
+  _Land? _land;
+  final _hills = GlobalKey<Terrain3dState>();
   int _loads = 0;
 
   /// What the current style was built from, so it is rebuilt only on change.
@@ -190,7 +203,86 @@ class JourneysMapScreenState extends State<JourneysMapScreen> {
         lineJoin: 'round',
       );
 
+  void _in3d(String js) => _hills.currentState?.run(js);
+
+  /// The offline files with the ground at this place.
+  _Land? _landAt(double lat, double lon) {
+    final map = widget.services.maps?.regionFor(lat, lon);
+    final ground = widget.services.maps?.terrainFor(lat, lon);
+    return map == null || ground == null
+        ? null
+        : _Land(map.path, ground.path);
+  }
+
+  void _show3d() {
+    if (_map?.cameraPosition case final at?) show3dAt(at);
+  }
+
+  @visibleForTesting
+  void show3dAt(CameraPosition at) {
+    final land = _landAt(at.target.latitude, at.target.longitude);
+    if (land == null) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(
+            content: Text('No heights for this place. 3D needs an offline map '
+                'and a height file here.')));
+      return;
+    }
+    setState(() => _land = land
+      ..at = (
+        lat: at.target.latitude,
+        lon: at.target.longitude,
+        zoom: at.zoom,
+        bearing: at.bearing
+      ));
+  }
+
+  /// Flat again, where you were looking.
+  Future<void> _show2d() async {
+    final at = _land?.at;
+    setState(() => _land = null);
+    if (at == null) return;
+    await _map?.moveCamera(CameraUpdate.newCameraPosition(CameraPosition(
+        target: LatLng(at.lat, at.lon), zoom: at.zoom, bearing: at.bearing)));
+  }
+
+  Future<String?> _scene(MapFiles files) async {
+    final at = _land?.at;
+    if (at == null) return null;
+    return 'showJourneys(${jsonEncode({
+          'journeys': _geoJson(),
+          'at': {
+            'center': [at.lon, at.lat],
+            'zoom': at.zoom,
+            'bearing': at.bearing,
+          },
+          'picked': _picker.selected ?? -1,
+          'dark': widget.services.settings?.mapStyle == MapStyle.dark,
+          'mapMaxZoom': files.mapMaxZoom,
+          'terrainMaxZoom': files.terrainMaxZoom,
+        })})';
+  }
+
+  void _from3d(Map<dynamic, dynamic> m) {
+    if (m['tapped'] case final List<dynamic> ids) {
+      onJourneysTapped([for (final n in ids) (n as num).toInt()]);
+    }
+    if (m['at'] case final Map<dynamic, dynamic> at) {
+      double n(String k) => (at[k] as num).toDouble();
+      _land?.at =
+          (lat: n('lat'), lon: n('lon'), zoom: n('zoom'), bearing: n('bearing'));
+    }
+  }
+
+  /// What changed while the page was still starting.
+  void _caughtUp() {
+    _in3d('setJourneys(${jsonEncode(_geoJson())})');
+    _in3d('pick(${_picker.selected ?? -1})');
+  }
+
   Future<void> _draw() async {
+    _in3d('setJourneys(${jsonEncode(_geoJson())})');
     if (!_styleReady) return;
     await _map?.setGeoJsonSource(_source, _geoJson());
     await _highlight();
@@ -198,6 +290,7 @@ class JourneysMapScreenState extends State<JourneysMapScreen> {
 
   /// Bold line for the picked journey, the rest faded.
   Future<void> _highlight() async {
+    _in3d('pick(${_picker.selected ?? -1})');
     final map = _map;
     if (map == null || !_styleReady) return;
     final id = _picker.selected;
@@ -228,6 +321,10 @@ class JourneysMapScreenState extends State<JourneysMapScreen> {
     const least = 0.0015;
     if (n - s < least) (s, n) = (s - least / 2, n + least / 2);
     if (e - w < least) (w, e) = (w - least / 2, e + least / 2);
+    if (_land != null) {
+      _in3d('fit(${jsonEncode([w, s, e, n])})');
+      return;
+    }
     await map.animateCamera(CameraUpdate.newLatLngBounds(
       LatLngBounds(southwest: LatLng(s, w), northeast: LatLng(n, e)),
       left: 40,
@@ -287,12 +384,24 @@ class JourneysMapScreenState extends State<JourneysMapScreen> {
               minMaxZoomPreference:
                   const MinMaxZoomPreference(minMapZoom, maxMapZoom),
               tiltGesturesEnabled: false,
+              trackCameraPosition: true,
               compassViewPosition: CompassViewPosition.topRight,
               compassViewMargins: const Point(12, 64),
               attributionButtonPosition: AttributionButtonPosition.bottomLeft,
               onMapCreated: (c) => _map = c,
               onStyleLoadedCallback: _onStyleLoaded,
               onMapClick: _onMapClick,
+            ),
+          if (_land case final land?)
+            Positioned.fill(
+              child: Terrain3d(
+                key: _hills,
+                mapPath: land.map,
+                terrainPath: land.ground,
+                scene: _scene,
+                onReady: _caughtUp,
+                onMessage: _from3d,
+              ),
             ),
           Positioned(
             left: 0,
@@ -339,6 +448,15 @@ class JourneysMapScreenState extends State<JourneysMapScreen> {
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 FloatingActionButton.small(
+                  key: const Key('map_3d'),
+                  heroTag: 'map_3d',
+                  tooltip: _land == null ? 'See the hills in 3D' : 'Flat map',
+                  onPressed: _land == null ? _show3d : _show2d,
+                  child: Text(_land == null ? '3D' : '2D',
+                      style: const TextStyle(fontWeight: FontWeight.w800)),
+                ),
+                const SizedBox(height: 12),
+                FloatingActionButton.small(
                   heroTag: 'fit_all',
                   tooltip: 'Show all',
                   onPressed: _fitAll,
@@ -356,13 +474,6 @@ class JourneysMapScreenState extends State<JourneysMapScreen> {
                     onClose: () => _change(_picker.clear),
                     onOpen: () => _open(JourneyDetailScreen(
                         services: widget.services, journeyId: picked.id)),
-                    on3d: Journey3dScreen.available(widget.services, picked)
-                        ? () => _open(Journey3dScreen(
-                              services: widget.services,
-                              journey: picked,
-                              color: _colorOf(picked),
-                            ))
-                        : null,
                   ),
                 ],
               ],
@@ -386,14 +497,12 @@ class _PickedCard extends StatelessWidget {
     required this.onNext,
     required this.onClose,
     required this.onOpen,
-    required this.on3d,
   });
 
   final Journey journey;
   final Color color;
   final int position, count;
   final VoidCallback onPrevious, onNext, onClose, onOpen;
-  final VoidCallback? on3d;
 
   @override
   Widget build(BuildContext context) {
@@ -433,14 +542,6 @@ class _PickedCard extends StatelessWidget {
             Row(
               children: [
                 FilledButton(onPressed: onOpen, child: const Text('Open')),
-                if (on3d != null) ...[
-                  const SizedBox(width: 8),
-                  OutlinedButton.icon(
-                    onPressed: on3d,
-                    icon: const Icon(Icons.terrain),
-                    label: const Text('3D'),
-                  ),
-                ],
                 const Spacer(),
                 if (count > 1) ...[
                   IconButton(

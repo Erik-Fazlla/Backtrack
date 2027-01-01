@@ -27,13 +27,15 @@ import java.util.concurrent.TimeUnit
 class Terrain3dFactory(private val messenger: BinaryMessenger) :
     PlatformViewFactory(StandardMessageCodec.INSTANCE) {
     override fun create(context: Context, viewId: Int, args: Any?): PlatformView =
-        Terrain3dView(context, messenger)
+        Terrain3dView(context, messenger, viewId)
 }
 
 @SuppressLint("SetJavaScriptEnabled")
-private class Terrain3dView(context: Context, messenger: BinaryMessenger) : PlatformView {
+private class Terrain3dView(
+    context: Context, messenger: BinaryMessenger, viewId: Int
+) : PlatformView {
     private val main = Handler(Looper.getMainLooper())
-    private val channel = MethodChannel(messenger, "backtrack/terrain3d")
+    private val channel = MethodChannel(messenger, "backtrack/terrain3d/$viewId")
 
     @Volatile
     private var closed = false
@@ -61,14 +63,19 @@ private class Terrain3dView(context: Context, messenger: BinaryMessenger) : Plat
 
     init {
         channel.setMethodCallHandler { call, result ->
-            if (call.method == "run") {
-                web.evaluateJavascript(call.arguments as String, null)
-                result.success(null)
-            } else {
-                result.notImplemented()
+            when (call.method) {
+                // Asked for once the app is listening, so no request is missed.
+                "open" -> {
+                    web.loadUrl("https://$HOST/map3d/index.html")
+                    result.success(null)
+                }
+                "run" -> {
+                    web.evaluateJavascript(call.arguments as String, null)
+                    result.success(null)
+                }
+                else -> result.notImplemented()
             }
         }
-        web.loadUrl("https://$HOST/map3d/index.html")
     }
 
     override fun getView(): View = web
