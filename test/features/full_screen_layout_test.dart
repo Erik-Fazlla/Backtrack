@@ -126,6 +126,7 @@ void main() {
     await t.pump(const Duration(seconds: 1));
     expectApart(t, {
       'note about the buzz': find.byKey(const Key('warnings_on')),
+      'spoken directions': find.byKey(const Key('voice')),
       'direction': find.byType(SegmentedButton<bool>),
       'stop': find.byKey(const Key('stop_guiding')),
     });

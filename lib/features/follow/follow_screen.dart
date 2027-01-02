@@ -232,6 +232,17 @@ class _FollowScreenState extends State<FollowScreen> {
     stepsBack: _mine && _f.stepsBack.isNotEmpty,
   );
 
+  /// Some of the map always stays in view.
+  Widget _sizedPanel(BuildContext context) => ReportHeight(
+    onHeight: (h) => setState(() => _panelHeight = h),
+    child: ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.68,
+      ),
+      child: _panel(),
+    ),
+  );
+
   Widget _layout(BuildContext context) {
     if (_home) _wasHome = true;
     final settings = widget.services.settings;
@@ -261,10 +272,7 @@ class _FollowScreenState extends State<FollowScreen> {
                 ],
               ),
             ),
-            ReportHeight(
-              onHeight: (h) => setState(() => _panelHeight = h),
-              child: _panel(),
-            ),
+            _sizedPanel(context),
           ],
         ),
       );
@@ -288,12 +296,7 @@ class _FollowScreenState extends State<FollowScreen> {
             left: 12,
             right: 12,
             bottom: 12,
-            child: MapSurface(
-              child: ReportHeight(
-                onHeight: (h) => setState(() => _panelHeight = h),
-                child: _panel(),
-              ),
-            ),
+            child: MapSurface(child: _sizedPanel(context)),
           ),
         ],
       ),
@@ -572,28 +575,41 @@ class _GuidancePanel extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          body,
-          LineKey(points: line, legs: legs, stepsBack: stepsBack),
-          if (active && !gpsLost && !warned)
-            Padding(
-              key: const Key('warnings_on'),
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+          // With very large text this part scrolls, arrow first; the buttons
+          // always stay in reach.
+          Flexible(
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.notifications_active,
-                      size: 20, color: Look.good(context)),
-                  const SizedBox(width: 8),
-                  Flexible(
-                    child: Text(
-                      'Warnings on: it rings if you leave the trail, also '
-                      'with the phone locked.',
-                      style: TextStyle(color: Look.good(context)),
+                body,
+                LineKey(points: line, legs: legs, stepsBack: stepsBack),
+                if (active && !gpsLost && !warned)
+                  Padding(
+                    key: const Key('warnings_on'),
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.notifications_active,
+                            size: 20, color: Look.good(context)),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            'Warnings on: it rings if you leave the trail, also '
+                            'with the phone locked.',
+                            style: TextStyle(color: Look.good(context)),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],
               ),
             ),
+          ),
+          if (active && services.settings != null)
+            _VoiceSwitch(services: services),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
             child: Row(
@@ -625,6 +641,55 @@ class _GuidancePanel extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Spoken directions on or off, where you need it: on the way.
+class _VoiceSwitch extends StatelessWidget {
+  const _VoiceSwitch({required this.services});
+  final AppServices services;
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = services.settings!;
+    final cs = Theme.of(context).colorScheme;
+    return ListenableBuilder(
+      listenable: Listenable.merge([settings, ?services.voice]),
+      builder: (context, _) {
+        final problem = services.voice?.problem;
+        return MergeSemantics(
+          child: InkWell(
+            onTap: () => settings.setVoice(!settings.voice),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Row(
+                children: [
+                  Icon(
+                    settings.voice ? Icons.volume_up : Icons.volume_off,
+                    size: 22,
+                    color: cs.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      problem ?? 'Spoken directions',
+                      style: problem == null
+                          ? Theme.of(context).textTheme.titleSmall
+                          : null,
+                    ),
+                  ),
+                  Switch(
+                    key: const Key('voice'),
+                    value: settings.voice,
+                    onChanged: settings.setVoice,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

@@ -173,3 +173,27 @@ GPS reading with distance off the trail and distance left, and every warning.
 
 Guiding ends if the app is swiped away from the recent apps. If Location is
 switched off, it restarts when Backtrack is opened again (Android rule).
+
+## Spoken directions (0.12.0)
+
+Code: `lib/core/trail_cues.dart` (where), `trail_talk.dart` (what and when),
+`lib/services/trail_voice.dart`, `Voice.kt`. A switch on the guiding screen, off
+by default. **The alarm stays the warning.** The voice only listens to the
+guiding: when it fails, guiding and alarms go on, and it is silent while an
+alarm sounds and cut off when one begins.
+
+- It speaks at junctions on the offline map, and at bends of 50 degrees or more
+  where the map shows no path. A bend with no other way to go stays silent.
+- About 35 m early, because the GPS runs late, and as "the trail goes left",
+  never "turn left": look first.
+- "On the trail. 1.6 kilometres left." after 3 minutes without a word.
+- Off the trail: how far, and "Go back the way you came" when those steps are
+  known. Left, right, ahead or behind only when the walking direction is known;
+  on the recorded walks it was unknown half the time, so no clock directions.
+- Nothing about turns in a part that was not recorded.
+- It uses an English voice stored on the phone and the alarm volume. Without
+  such a voice the screen says so.
+- Every sentence is logged in `sessions/voice_<time>.jsonl`.
+- Replayed on two real ways back (`test/real_voice_test.dart`): four turns, all
+  to the right side. **Not proven yet:** hearing it in a pocket or in wind, and
+  a mountain trail.

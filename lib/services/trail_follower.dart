@@ -434,6 +434,11 @@ class TrailFollower extends ChangeNotifier {
   /// The alarm that is ringing until you notice it.
   GuideSignal? _ringing;
 
+  /// A warning can be heard now. For the spoken directions, which wait.
+  bool get sounding =>
+      _ringing != null || (_soundUntil?.isAfter(_now()) ?? false);
+  DateTime? _soundUntil;
+
   /// The furthest from the trail while it rings.
   double _ringFarM = 0;
 
@@ -550,6 +555,7 @@ class TrailFollower extends ChangeNotifier {
       _quiet();
     }
     if (s == GuideSignal.wrongWay) _wrongTold = _now();
+    _soundUntil = _now().add(Duration(milliseconds: guideSound(s)));
     _write({
       'told': s.name,
       if (ring) 'ring': true,

@@ -12,6 +12,7 @@ import 'services/location_service.dart';
 import 'services/offline_maps.dart';
 import 'services/recorder.dart';
 import 'services/trail_follower.dart';
+import 'services/trail_voice.dart';
 
 /// Everything the screens need, created once in main().
 class AppServices {
@@ -23,6 +24,7 @@ class AppServices {
     this.maps,
     this.gps,
     this.heading,
+    this.voice,
     TrailFollower? follower,
     this.showTiles = true,
   }) : follower =
@@ -114,6 +116,9 @@ class AppServices {
 
   /// Compass direction for the beam / follow arrow (null in tests).
   final HeadingService? heading;
+
+  /// Spoken directions (null in tests).
+  final TrailVoice? voice;
 
   /// Take me back / Follow. Keeps going when its screen is closed.
   final TrailFollower follower;

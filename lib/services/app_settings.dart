@@ -22,6 +22,10 @@ class AppSettings extends ChangeNotifier {
   bool _calmRoads = true;
   bool get calmRoads => _calmRoads;
 
+  /// Speak the directions while guiding.
+  bool _voice = false;
+  bool get voice => _voice;
+
   /// Offer the "turn the map with me" mode on the compass button.
   bool _turnWithMe = false;
   bool get turnWithMe => _turnWithMe;
@@ -51,6 +55,7 @@ class AppSettings extends ChangeNotifier {
       );
       _snapToPaths = j['snapToPaths'] == true;
       _calmRoads = j['calmRoads'] != false;
+      _voice = j['voice'] == true;
       _turnWithMe = j['turnWithMe'] == true;
       _fullMap = j['fullMap'] == true;
       _howSeen = j['howSeen'] == true;
@@ -77,6 +82,12 @@ class AppSettings extends ChangeNotifier {
     await _save();
   }
 
+  Future<void> setVoice(bool v) async {
+    if (v == _voice) return;
+    _voice = v;
+    await _save();
+  }
+
   Future<void> setTurnWithMe(bool v) async {
     if (v == _turnWithMe) return;
     _turnWithMe = v;
@@ -97,6 +108,7 @@ class AppSettings extends ChangeNotifier {
           'mapStyle': _mapStyle.name,
           'snapToPaths': _snapToPaths,
           'calmRoads': _calmRoads,
+          'voice': _voice,
           'turnWithMe': _turnWithMe,
           'fullMap': _fullMap,
           'howSeen': _howSeen,

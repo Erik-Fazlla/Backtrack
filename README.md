@@ -14,6 +14,8 @@ Everything stays on your phone: no account, no cloud, no tracking.
   distance left counts down, and the phone rings and vibrates if you leave the
   trail, also when it is locked. GPS can be 20 m off or late: always look
   around you too. Not yet tested on a long mountain walk.
+- **Spoken directions** (optional, off by default): hear where the trail turns
+  at a junction, with a voice stored on the phone.
 - **Offline maps** (Protomaps `.pmtiles`), light or dark style, rotatable map,
   compass and a direction beam on your position. Full-screen map mode.
 - **Library** of saved journeys with search, sorting and categories

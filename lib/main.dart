@@ -22,6 +22,7 @@ import 'services/offline_maps.dart';
 import 'services/recorder.dart';
 import 'services/track_store.dart';
 import 'services/trail_follower.dart';
+import 'services/trail_voice.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -97,6 +98,13 @@ Future<void> main() async {
     gps: gps,
     follower: follower,
     heading: heading,
+    voice: TrailVoice(
+      follower: follower,
+      settings: settings,
+      speaker: PhoneSpeaker(),
+      mapPath: () => maps.active?.path,
+      logDir: Directory('${base.path}/sessions'),
+    ),
   );
   runApp(BacktrackApp(services: services));
   await services.resumeGuiding();
