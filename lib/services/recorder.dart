@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
 import '../core/geo.dart';
 import '../core/gps_gate.dart';
+import '../core/jump_check.dart';
 import '../core/kalman.dart';
 import '../core/point_filter.dart';
 import '../core/route.dart';
@@ -22,16 +24,19 @@ class Recorder extends ChangeNotifier {
     this.minSpacingM = 5,
     PositionSmoother? smoother,
     GpsWarmup? warmup,
+    JumpCheck? jumps,
     this.sessionMeta,
   })  : _now = now ?? DateTime.now,
         _filter = filter ?? PointFilter(),
         _smoother = smoother ?? PositionSmoother(),
+        _jumps = jumps ?? JumpCheck(),
         // Stricter than before: ~8 s of fixes <= 8 m that agree within
         // 6 m. Phones report small accuracy while still sliding into place.
         _warmup = warmup ??
             GpsWarmup(requiredFixes: 8, maxAccuracyM: 8, maxSpreadM: 6);
 
   final GpsWarmup _warmup;
+  final JumpCheck _jumps;
 
   /// Fallback rule (5 fixes <= 15 m within 10 m) used after [_maxStrictWait].
   final GpsWarmup _looseWarmup = GpsWarmup();
@@ -102,6 +107,8 @@ class Recorder extends ChangeNotifier {
   /// Turn round, or off to a new destination ([back] false). Recording goes on.
   void turnTo({required bool back}) {
     if (!active || _points.length < 2 || back == goingBack) return;
+    // What is held back was walked before the turn.
+    _jumps.flush().forEach(_use);
     _legs = turn(_legs, back: back, count: _points.length);
     _homeLine = null;
     _write(() => store.appendTurn(back: back));
@@ -184,6 +191,7 @@ class Recorder extends ChangeNotifier {
     _lastGood = null;
     _moving = false;
     _recent.clear();
+    _jumps.reset();
     _filter.reset();
     _smoother.reset();
     _warmup.reset();
@@ -229,6 +237,7 @@ class Recorder extends ChangeNotifier {
     _homeLine = null;
     _distanceM = trailDistance(_points);
     _startedAt = _points.first.time;
+    _jumps.reset();
     _filter.reset();
     _smoother.reset();
     for (final p in _points) {
@@ -320,7 +329,15 @@ class Recorder extends ChangeNotifier {
         return;
       }
     }
-    // 1. drop bad fixes (poor accuracy, impossible jumps) on the raw data
+    // 1. the GPS jumped where you cannot have walked: wait and see. Until
+    // then you are shown where your speed says you are.
+    _jumps.add(p).forEach(_use);
+    if (_jumps.expected case final e?) _latest = _markGap(e);
+    notifyListeners();
+  }
+
+  void _use(TrackPoint p) {
+    // 2. drop bad fixes (poor accuracy, impossible speed) on the raw data
     if (_filter.accept(p)) {
       _recent.add(p);
       while (_recent.isNotEmpty &&
@@ -333,19 +350,18 @@ class Recorder extends ChangeNotifier {
       _moving = isMoving(p) || _displacedSteadily();
       final last = _points.isEmpty ? null : _points.last;
       if (_moving) _firstStart = null;
-      // 2. standing still: GPS drifts but Doppler speed is ~0 -> freeze
+      // 3. standing still: GPS drifts but Doppler speed is ~0 -> freeze
       if (last != null && !_moving) {
         // The first readings still slide into place: until you walk off, the
         // start follows them. This is the spot you want to come back to.
         _refineStart(p);
-        notifyListeners();
         return;
       }
-      // 3. smooth jitter
+      // 4. smooth jitter
       final s = _markGap(_smoother.update(p));
       _latest = s;
       _lastGood = s;
-      // 4. save only after real movement
+      // 5. save only after real movement
       if (last == null || distanceBetween(last, s) >= minSpacingM) {
         if (last != null && !s.gap) _distanceM += distanceBetween(last, s);
         _points.add(s);
@@ -358,7 +374,6 @@ class Recorder extends ChangeNotifier {
         _write(() => store.append(s));
       }
     }
-    notifyListeners();
   }
 
   static const _startStepM = 0.5;
@@ -402,17 +417,32 @@ class Recorder extends ChangeNotifier {
   static const _moveWindow = Duration(seconds: 10);
   static const double _moveWindowMinM = 10;
 
+  /// Further in one go than a walk or a bicycle ride explains, also when the
+  /// phone reports no speed.
+  static bool _leapt(TrackPoint a, TrackPoint b) {
+    final s = b.time.difference(a.time).inMilliseconds / 1000;
+    final v = math.max(a.speedMps ?? 0, b.speedMps ?? 0);
+    return distanceBetween(a, b) > (v + _leapM) * math.max(1, s);
+  }
+
+  static const _leapM = 8.0;
+
   /// Moved at least 10 m in the last 10 s, in a fairly straight line (net
   /// distance >= 80 % of the path). Standing-still drift zig-zags, so its
-  /// net displacement is a small share of its path.
+  /// net displacement is a small share of its path. Jumps do not count.
   bool _displacedSteadily() {
     if (_recent.length < 3) return false;
-    final net = distanceBetween(_recent.first, _recent.last);
-    if (net < _moveWindowMinM) return false;
-    var path = 0.0;
+    final cos = math.cos(_recent.first.lat * math.pi / 180);
+    var north = 0.0, east = 0.0, path = 0.0;
     for (var i = 1; i < _recent.length; i++) {
-      path += distanceBetween(_recent[i - 1], _recent[i]);
+      final a = _recent[i - 1], b = _recent[i];
+      if (_leapt(a, b)) continue;
+      north += (b.lat - a.lat) * 111195;
+      east += (b.lon - a.lon) * 111195 * cos;
+      path += distanceBetween(a, b);
     }
+    final net = math.sqrt(north * north + east * east);
+    if (net < _moveWindowMinM) return false;
     return net >= 0.8 * path;
   }
 
@@ -431,6 +461,7 @@ class Recorder extends ChangeNotifier {
   Future<void> _stop() async {
     await _sub?.cancel();
     _sub = null;
+    _jumps.flush().forEach(_use);
     // The last few metres are usually under the spacing threshold and would
     // be lost, leaving the loop open. Save where we really ended.
     final end = _lastGood;

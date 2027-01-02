@@ -6,11 +6,14 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.location.GnssStatus
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Bundle
+import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.util.Log
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.EventChannel
@@ -23,7 +26,8 @@ import kotlin.math.sqrt
  * the phone had stopped. It runs only while the location service of the
  * recording or guiding does, which keeps it alive with the screen off.
  *
- * Steps are counted too, to check afterwards how far was really walked.
+ * Steps are counted too, to check afterwards how far was really walked, and how
+ * well the satellites were heard, to see why a position was wrong.
  */
 class ChipGps(private val context: Context, messenger: BinaryMessenger) :
     EventChannel.StreamHandler, LocationListener, SensorEventListener {
@@ -31,6 +35,27 @@ class ChipGps(private val context: Context, messenger: BinaryMessenger) :
     private val sensors = context.getSystemService(SensorManager::class.java)
     private val channel = EventChannel(messenger, "backtrack/chip")
     private var sink: EventChannel.EventSink? = null
+
+    private val power = context.getSystemService(PowerManager::class.java)
+
+    /** For the log only. */
+    private var signal: Map<String, Any> = emptyMap()
+    private val satellites = object : GnssStatus.Callback() {
+        override fun onSatelliteStatusChanged(status: GnssStatus) {
+            val all = (0 until status.satelliteCount)
+            val used = all.filter { status.usedInFix(it) }
+            val loud = used.map { status.getCn0DbHz(it).toDouble() }.sortedDescending()
+            signal = mapOf(
+                "seen" to all.count { status.getCn0DbHz(it) > 0f },
+                "used" to used.size,
+                // Strength of all in use, and of the best four (dB-Hz).
+                "cn0" to if (loud.isEmpty()) 0.0 else loud.average(),
+                "cn4" to if (loud.isEmpty()) 0.0 else loud.take(4).average(),
+                // Low satellites are the ones houses block and reflect.
+                "high" to used.count { status.getElevationDegrees(it) >= 40f },
+            )
+        }
+    }
 
     private var steps = 0
     private var level = Float.NaN
@@ -58,6 +83,11 @@ class ChipGps(private val context: Context, messenger: BinaryMessenger) :
             // No GPS chip or no permission: the blended position goes on.
             Log.w("ChipGps", "not available", e)
         }
+        try {
+            locations.registerGnssStatusCallback(satellites, Handler(Looper.getMainLooper()))
+        } catch (e: RuntimeException) {
+            Log.w("ChipGps", "no satellite status", e)
+        }
         sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let {
             sensors.registerListener(this, it, 20_000)
         }
@@ -68,6 +98,8 @@ class ChipGps(private val context: Context, messenger: BinaryMessenger) :
     private fun stop() {
         sink = null
         locations.removeUpdates(this)
+        locations.unregisterGnssStatusCallback(satellites)
+        signal = emptyMap()
         sensors.unregisterListener(this)
         steps = 0
         level = Float.NaN
@@ -84,7 +116,8 @@ class ChipGps(private val context: Context, messenger: BinaryMessenger) :
                 "hdg" to if (l.hasBearing()) l.bearing.toDouble() else null,
                 "t" to l.time,
                 "steps" to steps,
-            ),
+                "screen" to power.isInteractive,
+            ) + signal,
         )
     }
 

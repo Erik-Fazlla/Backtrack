@@ -174,6 +174,30 @@ GPS reading with distance off the trail and distance left, and every warning.
 Guiding ends if the app is swiped away from the recent apps. If Location is
 switched off, it restarts when Backtrack is opened again (Android rule).
 
+## GPS strays left out of the line (0.12.1)
+
+On the walk of 2027-01-02 the GPS chip itself landed up to 31 m away between
+houses, was more than 15 m off for 25 seconds and claimed 3 m all the time. The
+same place was right 14 minutes later. The phone hears only one GPS frequency
+(L1), so reflections are hard for it to tell.
+
+- `lib/core/jump_check.dart`: a position that moves 5 m further than the speed
+  explains is a jump. What follows is kept aside. Back within walking distance:
+  it was a stray and is left out. Not back within 50 s, or after 20 m of walking:
+  everything is recorded as it came, so a bend is never cut off. Take me back and Stop do not wait.
+- Meanwhile the dot stays where the speed says you are, with a larger circle.
+- A jump of more than 8 m no longer counts as walking.
+- **Warnings do not use it.** They take every position, so they can not get
+  later. Ten recorded walks replayed with and without it
+  (`test/real_jump_test.dart`): every warning at the same second.
+- At that place the line was 27 m off at worst, now 18 m; more than 10 m off
+  for 21 % of the way there instead of 35 %. Other walks: about the same.
+- A slow slide of 5 to 15 m looks like walking and can not be recognised.
+- Trusting the movement more strongly everywhere was tried and made most
+  walks worse.
+- `sessions/chip_<time>.jsonl` now also holds satellites seen, in use and high
+  in the sky, their strength, and whether the screen was on.
+
 ## Spoken directions (0.12.0)
 
 Code: `lib/core/trail_cues.dart` (where), `trail_talk.dart` (what and when),

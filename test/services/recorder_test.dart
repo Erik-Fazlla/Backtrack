@@ -44,6 +44,69 @@ void main() {
     await rec.idle();
   }
 
+  TrackPoint at(double lat, int sec, {double v = 0}) => TrackPoint(
+      lat: lat,
+      lon: 23.73,
+      accuracyM: 3,
+      speedMps: v,
+      headingDeg: v == 0 ? 0 : 360,
+      time: DateTime.utc(2026, 1, 1).add(Duration(seconds: sec)));
+
+  /// Walks 10 s north, stands still, and the GPS lands 30 m away for 20 s.
+  Future<void> strayed() async {
+    await rec.start();
+    for (var s = 0; s < 10; s++) {
+      gps.add(at(37.98 + s * 0.00001, s, v: 1.1));
+    }
+    for (var s = 10; s < 30; s++) {
+      gps.add(at(37.98036, s, v: s < 20 ? 0 : 0.6));
+    }
+    await pump();
+  }
+
+  test('a GPS stray between houses is not drawn', () async {
+    await strayed();
+    for (var s = 30; s < 45; s++) {
+      gps.add(at(37.98009 + (s - 29) * 0.00001, s, v: 1.1));
+    }
+    await pump();
+    expect(rec.points.map((p) => p.lat), everyElement(lessThan(37.98026)));
+    expect(rec.points.last.lat, greaterThan(37.98018));
+    expect(rec.distanceM, lessThan(30));
+  });
+
+  test('during a stray you are shown where you were, not as sure', () async {
+    await strayed();
+    expect(rec.latest!.lat, lessThan(37.9802));
+    expect(rec.lastAccuracyM, greaterThan(10));
+  });
+
+  test('Take me back and Stop do not wait: what is held is recorded', () async {
+    await strayed();
+    final before = rec.points.length;
+    rec.turnTo(back: true);
+    expect(rec.points.length, greaterThan(before));
+    await rec.stop();
+    final stored = await TrackStore(dir).loadLatest();
+    expect(stored!.points.length, rec.points.length);
+  });
+
+  test('a jump while standing is no walking, a fast ride without speed is',
+      () async {
+    await rec.start();
+    for (var s = 0; s < 20; s++) {
+      gps.add(at(37.98 + (s < 10 ? 0 : 0.0002), s));
+    }
+    await pump();
+    expect(rec.moving, isFalse);
+    for (var s = 20; s < 90; s++) {
+      gps.add(at(37.9802 + (s - 19) * 0.00005, s)); // 5.5 m/s, speed 0
+    }
+    await pump();
+    expect(rec.moving, isTrue);
+    expect(rec.points.last.lat, greaterThan(37.983));
+  });
+
   test('stop keeps the last metres walked (closes the loop)', () async {
     await rec.start();
     gps.add(p(37.98000, sec: 0));
