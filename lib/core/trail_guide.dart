@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'geo.dart';
+import 'trail_alarm.dart';
 
 /// Where you are relative to a trail you are following.
 class TrailPosition {
@@ -68,6 +69,20 @@ class TrailGuide {
     }
     return null;
   }
+
+  /// The marks come a few seconds after the trail begins to stray.
+  static const _aroundStreetM = 25.0;
+
+  /// Metres from the start of every point recorded on a held direction.
+  late final List<double> _street = [
+    for (var i = 0; i < trail.length; i++)
+      if (trail[i].street) _cum[i],
+  ];
+
+  /// Near a part where the phone held the direction to the street: the line
+  /// itself may be 30 m from where you walked.
+  bool streetAt(double alongM) =>
+      _street.any((m) => (m - alongM).abs() <= _aroundStreetM);
 
   /// Your nearest spot on the trail.
   ///
@@ -175,7 +190,10 @@ class TrailGuide {
   TrackPoint aimPoint(TrailPosition pos,
           {required bool towardStart, double aheadM = 30}) =>
       switch (aheadM *
-          ((_straightBackM - pos.offTrailM) / (_straightBackM - _besideM))
+          ((_straightBackM +
+                      (streetAt(pos.alongM) ? TrailAlarm.streetM : 0) -
+                      pos.offTrailM) /
+                  (_straightBackM - _besideM))
               .clamp(0.0, 1.0)) {
         final m =>
           pointAtAlong(towardStart ? pos.alongM - m : pos.alongM + m),

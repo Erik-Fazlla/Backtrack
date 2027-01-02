@@ -27,6 +27,12 @@ class TrailAlarm {
   static const offHold = Duration(seconds: 2);
   static const clearM = 15.0;
 
+  /// Added to [driftM] and [offM] beside a trail recorded while the phone held
+  /// the direction to the street: on 2027-01-02 such a trail lay 31 m from the
+  /// path really walked, and rang twice for nothing. Not when you walk straight
+  /// away from it (see Leaving).
+  static const streetM = 15.0;
+
   /// Hovering between [clearM] and [driftM] this long also counts as back:
   /// a parallel path or a GPS offset must not keep the warning up for ever.
   static const softClear = Duration(seconds: 15);
@@ -82,9 +88,10 @@ class TrailAlarm {
     required double remainingM,
     required double shortestM,
     required DateTime time,
+    bool street = false,
   }) {
     // A poor fix (trees, tall buildings) needs more distance to be sure.
-    final slack = math.max(0.0, accuracyM - 10);
+    final slack = math.max(0.0, accuracyM - 10) + (street ? streetM : 0);
     _joined ??= offTrailM <= joinM;
     if (!_joined!) {
       if (offTrailM > driftM) return null;

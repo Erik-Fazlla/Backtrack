@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import '../core/geo.dart';
 import '../core/kalman.dart';
 import '../core/point_filter.dart';
+import '../core/street_lock.dart';
 
 /// Positions straight from the GPS chip while recording or guiding.
 ///
@@ -40,6 +41,11 @@ class ChipGps {
 
   bool get on => _sub != null;
 
+  final _street = StreetLock();
+
+  /// The phone holds your direction to the street's: the position may be off.
+  bool get onStreet => on && _street.heldAt(_now());
+
   /// Where you are now, or null when the chip does not know well enough.
   TrackPoint? get me {
     final at = _at;
@@ -56,6 +62,7 @@ class ChipGps {
       _at = null;
       return;
     }
+    _street.restart();
     _filter = PointFilter(maxAccuracyM: _maxAccuracyM);
     _smoother = PositionSmoother();
     final stamp = _now()
@@ -83,6 +90,7 @@ class ChipGps {
         time: DateTime.fromMillisecondsSinceEpoch((m['t'] as num).toInt(),
             isUtc: true),
       );
+      _street.add(p.headingDeg, p.speedMps, now);
       if (!_filter.accept(p)) return;
       _me = _smoother.update(p);
       _at = now;

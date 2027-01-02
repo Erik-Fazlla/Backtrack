@@ -166,6 +166,14 @@ void main() {
     expect(await repo.replaceTrail(id + 1, p, RouteLeg.single), isFalse);
   });
 
+  test('remembers where the phone held the direction to the street', () async {
+    final w = walk(200);
+    final id = await repo.save(
+        name: 'S', categoryId: 1, points: [w[0], w[1].onStreet(), ...w.skip(2)]);
+    final back = await repo.points(id);
+    expect([for (final (i, p) in back.indexed) if (p.street) i], [1]);
+  });
+
   test('a version 3 database is copied and keeps everything', () async {
     final dir = Directory.systemTemp.createTempSync('bt_db3');
     addTearDown(() => dir.deleteSync(recursive: true));
@@ -180,6 +188,7 @@ void main() {
     final raw = await databaseFactoryFfi.openDatabase(path);
     await raw.execute('DROP TABLE legs');
     await raw.execute('ALTER TABLE points DROP COLUMN gap');
+    await raw.execute('ALTER TABLE points DROP COLUMN street');
     await raw.setVersion(3);
     await raw.close();
 
@@ -209,6 +218,7 @@ void main() {
     await raw.execute('ALTER TABLE journeys DROP COLUMN ground');
     await raw.execute('DROP TABLE legs');
     await raw.execute('ALTER TABLE points DROP COLUMN gap');
+    await raw.execute('ALTER TABLE points DROP COLUMN street');
     await raw.setVersion(1);
     await raw.close();
 

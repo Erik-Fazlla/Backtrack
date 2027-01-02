@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import '../core/facing.dart';
 import '../core/geo.dart';
 import '../core/kalman.dart';
+import '../core/leaving.dart';
 import '../core/point_filter.dart';
 import '../core/steps_back.dart';
 import '../core/trail_alarm.dart';
@@ -79,6 +80,7 @@ class TrailFollower extends ChangeNotifier {
   List<TrackPoint> _trail = const [];
   TrailGuide? _guide;
   TrailAlarm _alarm = TrailAlarm();
+  Leaving _leaving = Leaving();
   PointFilter _filter = PointFilter();
   PositionSmoother _smoother = PositionSmoother();
   WalkingDirection _walking = WalkingDirection();
@@ -210,6 +212,7 @@ class TrailFollower extends ChangeNotifier {
     _color = color;
     _towardStart = towardStart;
     _alarm = TrailAlarm();
+    _leaving = Leaving();
     _filter = PointFilter();
     _smoother = PositionSmoother();
     _walking = WalkingDirection();
@@ -344,12 +347,16 @@ class TrailFollower extends ChangeNotifier {
         : math.min(guide.locate(chipAt, near: pos).offTrailM,
             guide.locate(chipAt).offTrailM);
     _warnOffM = _sooner(pos.offTrailM, chipOff);
+    final leaving = _leaving.add(me, pos.offTrailM, warnM: _warnOffM);
+    final street = guide.streetAt(pos.alongM) && !leaving;
     void log() => _write({
           ...raw.toJson(),
           'off': _round(pos.offTrailM),
           if (chipOff != null) 'chipOff': _round(chipOff),
           'left': _round(remaining),
           if (_gap != null) 'gap': true,
+          if (street) 'street': true,
+          if (leaving) 'leaving': true,
           ..._logDirection(me),
         });
 
@@ -386,6 +393,7 @@ class TrailFollower extends ChangeNotifier {
       shortestM: guessed ??
           guide.shortestRemainingM(me, pos, towardStart: _towardStart),
       time: me.time,
+      street: street,
     );
     // Back, though perhaps beside the line: steps count from here.
     if (wasOff && !_alarm.offTrail) _steps.onTrail(me, me);
@@ -635,6 +643,10 @@ class TrailFollower extends ChangeNotifier {
       'towardStart': _towardStart,
       'trail': [
         for (final p in _trail) [p.lat, p.lon]
+      ],
+      'streets': [
+        for (final (i, p) in _trail.indexed)
+          if (p.street) i
       ],
     });
   }

@@ -14,6 +14,7 @@ class TrackPoint {
     this.headingDeg,
     this.headingErrorDeg,
     this.gap = false,
+    this.street = false,
   });
 
   final double lat;
@@ -36,6 +37,10 @@ class TrackPoint {
   /// stopped, or the phone had closed the app.
   final bool gap;
 
+  /// Recorded while the phone held your direction to that of the street (see
+  /// StreetLock): the real path may be 30 m away.
+  final bool street;
+
   TrackPoint afterGap() => TrackPoint(
         lat: lat,
         lon: lon,
@@ -46,6 +51,20 @@ class TrackPoint {
         headingDeg: headingDeg,
         headingErrorDeg: headingErrorDeg,
         gap: true,
+        street: street,
+      );
+
+  TrackPoint onStreet() => TrackPoint(
+        lat: lat,
+        lon: lon,
+        accuracyM: accuracyM,
+        time: time,
+        altitudeM: altitudeM,
+        speedMps: speedMps,
+        headingDeg: headingDeg,
+        headingErrorDeg: headingErrorDeg,
+        gap: gap,
+        street: true,
       );
 
   TrackPoint withAltitude(double altitudeM) => TrackPoint(
@@ -58,6 +77,7 @@ class TrackPoint {
         headingDeg: headingDeg,
         headingErrorDeg: headingErrorDeg,
         gap: gap,
+        street: street,
       );
 
   Map<String, Object?> toJson() => {
@@ -69,6 +89,7 @@ class TrackPoint {
         if (headingDeg != null) 'hdg': headingDeg,
         if (headingErrorDeg != null) 'hdgErr': headingErrorDeg,
         if (gap) 'gap': true,
+        if (street) 'street': true,
         't': time.toUtc().millisecondsSinceEpoch,
       };
 
@@ -81,6 +102,7 @@ class TrackPoint {
         headingDeg: (j['hdg'] as num?)?.toDouble(),
         headingErrorDeg: (j['hdgErr'] as num?)?.toDouble(),
         gap: j['gap'] == true,
+        street: j['street'] == true,
         time: DateTime.fromMillisecondsSinceEpoch(j['t'] as int, isUtc: true),
       );
 }

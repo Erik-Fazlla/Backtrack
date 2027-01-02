@@ -182,6 +182,7 @@ TrackPoint _moved(TrackPoint p, (double, double) ll) => TrackPoint(
       speedMps: p.speedMps,
       headingDeg: p.headingDeg,
       time: p.time,
+      street: p.street,
     );
 
 class _Cand {

@@ -52,6 +52,7 @@ Future<void> main() async {
   await settings.load();
   final maps = OfflineMaps(Directory('${base.path}/maps'));
   await maps.scan();
+  final chip = ChipGps(logDir: Directory('${base.path}/sessions'));
   final repo = await JourneyRepo.open('${base.path}/journeys.db');
   final location = LocationService();
   final recorder = Recorder(
@@ -60,12 +61,12 @@ Future<void> main() async {
     // same source as Strava).
     positions: location.positions,
     sessionMeta: () => {'gpsMode': 'fused', 'app': 'backtrack-v0.1'},
+    onStreet: () => chip.onStreet,
   );
   // If the app was killed mid-recording, pick the trail back up.
   await recorder.restore();
   final last = recorder.points.isEmpty ? null : recorder.points.last;
   maps.useFor(last?.lat, last?.lon);
-  final chip = ChipGps(logDir: Directory('${base.path}/sessions'));
   late final GpsMonitor gps;
   final heading = HeadingService();
   final follower = TrailFollower(

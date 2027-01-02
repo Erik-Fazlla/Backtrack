@@ -88,7 +88,7 @@ class JourneyRepo {
     ('Other', 0xFF7F8C8D),
   ];
 
-  static const _version = 5;
+  static const _version = 6;
 
   /// Before an app update changes the database, keep a copy of the old one
   /// next to it (journeys.db.v2.bak), so no journey can be lost to it.
@@ -151,6 +151,7 @@ class JourneyRepo {
               lat REAL NOT NULL, lon REAL NOT NULL,
               alt REAL, acc REAL NOT NULL, t INTEGER NOT NULL,
               gap INTEGER NOT NULL DEFAULT 0,
+              street INTEGER NOT NULL DEFAULT 0,
               PRIMARY KEY(journey_id, seq))''');
           await _createLegs(db);
           final b = db.batch();
@@ -179,6 +180,13 @@ class JourneyRepo {
             await db.execute(
               'ALTER TABLE points '
               'ADD COLUMN gap INTEGER NOT NULL DEFAULT 0',
+            );
+          }
+          // v6: where the phone held the direction to the street.
+          if (from < 6) {
+            await db.execute(
+              'ALTER TABLE points '
+              'ADD COLUMN street INTEGER NOT NULL DEFAULT 0',
             );
           }
         },
@@ -401,6 +409,7 @@ class JourneyRepo {
         'acc': p.accuracyM,
         't': p.time.millisecondsSinceEpoch,
         'gap': p.gap ? 1 : 0,
+        'street': p.street ? 1 : 0,
       });
     }
     await b.commit(noResult: true);
@@ -475,6 +484,7 @@ class JourneyRepo {
         accuracyM: (r['acc'] as num).toDouble(),
         time: DateTime.fromMillisecondsSinceEpoch(r['t'] as int, isUtc: true),
         gap: r['gap'] == 1,
+        street: r['street'] == 1,
       ),
   ];
 

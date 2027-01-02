@@ -52,6 +52,8 @@ List<TrailCue> trailCues(List<TrackPoint> way, List<PathLine> paths,
   final taken = <double>[];
   for (final (s, a) in bends) {
     if (line.guessed(s)) continue;
+    // The GPS draws such a bend into a straight street by itself.
+    if (a.abs() < 50 && line.street(s)) continue;
     taken.add(s);
     final p = line.at(s);
     // The GPS can shift a sharp bend well away from its junction.
@@ -244,6 +246,8 @@ class _Line {
   /// In or beside a part that was not recorded: its straight line is a guess.
   bool guessed(double s) =>
       _guide.gaps.any((g) => s > g.fromM - 15 && s < g.toM + 15);
+
+  bool street(double s) => _guide.streetAt(s);
 
   /// Every time the way passes within [withinM] of [p].
   List<double> passes(TrackPoint p, double withinM) {

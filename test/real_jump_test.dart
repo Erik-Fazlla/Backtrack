@@ -46,7 +46,7 @@ class _Alerts implements GuideAlerts {
 }
 
 /// Every real walk once more through the app's own recording and guiding, with
-/// and without the jump check. The logs stay on this PC.
+/// and without the jump check and the wider limit beside streets. The logs stay on this PC.
 void main() {
   final root = Directory('test/real_logs');
   final files = <String, File>{};
@@ -65,21 +65,22 @@ void main() {
       ];
 
   Future<(List<TrackPoint>, List<(String, int)>)> walk(
-      String raw, int? turnAt, {required bool check}) async {
+      String raw, int? turnAt, {required bool check, bool street = true}) async {
     var clock = DateTime.utc(2026);
     final gps = StreamController<TrackPoint>.broadcast(sync: true);
     final chipIn = StreamController<Object?>.broadcast(sync: true);
     final alerts = _Alerts(() =>
         (clock.millisecondsSinceEpoch - (turnAt ?? 0)) ~/ 1000);
+    final chip = ChipGps(events: () => chipIn.stream, now: () => clock)
+      ..run(true);
     final r = Recorder(
         store: _NoDisk(),
+        onStreet: () => street && chip.onStreet,
         positions: () => gps.stream,
         now: () => clock,
         jumps: JumpCheck(
             maxHold: check ? const Duration(seconds: 50) : Duration.zero));
     await r.start();
-    final chip = ChipGps(events: () => chipIn.stream, now: () => clock)
-      ..run(true);
     final t = TrailFollower(
         positions: () => gps.stream,
         now: () => clock,
@@ -124,11 +125,14 @@ void main() {
         }
       }
       final (before, toldBefore) = await walk(name, turnAt, check: false);
+      final (_, toldNarrow) =
+          await walk(name, turnAt, check: true, street: false);
       final (after, toldAfter) = await walk(name, turnAt, check: true);
       // ignore: avoid_print
       print('$name points ${before.length} -> ${after.length}, metres '
           '${trailDistance(before).round()} -> ${trailDistance(after).round()}'
-          '\n  before $toldBefore\n  after  $toldAfter');
+          '\n  before $toldBefore\n  narrow $toldNarrow\n  after  $toldAfter'
+          '\n  street ${after.where((p) => p.street).length}');
 
       // The start of every spell off the trail is told, and never later.
       List<int> first(List<(String, int)> told) => [
@@ -137,10 +141,25 @@ void main() {
                   (i == 0 || told[i - 1].$1 != 'offTrail'))
                 told[i].$2
           ];
-      final a = first(toldBefore), b = first(toldAfter);
+      final a = first(toldBefore), b = first(toldNarrow);
+      // Beside streets a real departure is told just as soon.
+      if (name != 'raw_20270102_144213.jsonl') {
+        expect([for (final w in toldAfter) if (w.$1 == 'drifting') w.$2],
+            [for (final w in toldNarrow) if (w.$1 == 'drifting') w.$2]);
+      }
       for (final s in a) {
         expect(b.any((x) => x <= s && x > s - 60), isTrue,
             reason: 'off trail told at $s s, now $b');
+      }
+      // Without a chip log nothing says street: the same warnings as before.
+      if (!files.containsKey(name.replaceFirst('raw_', 'chip_'))) {
+        expect(toldAfter, toldNarrow);
+      }
+      if (name == 'raw_20270102_144213.jsonl') {
+        // Never left the trail: the trail itself had strayed.
+        final off = {'drifting', 'offTrail'};
+        expect(toldNarrow.where((w) => off.contains(w.$1)), isNotEmpty);
+        expect(toldAfter.where((w) => off.contains(w.$1)), isEmpty);
       }
       if (name == 'raw_20270102_120311.jsonl') {
         // The way back passed the same place 14 minutes later, undisturbed.

@@ -26,6 +26,7 @@ class Recorder extends ChangeNotifier {
     GpsWarmup? warmup,
     JumpCheck? jumps,
     this.sessionMeta,
+    this.onStreet,
   })  : _now = now ?? DateTime.now,
         _filter = filter ?? PointFilter(),
         _smoother = smoother ?? PositionSmoother(),
@@ -45,6 +46,9 @@ class Recorder extends ChangeNotifier {
 
   /// Written as the first line of each raw log (e.g. GPS mode used).
   final Map<String, Object?> Function()? sessionMeta;
+
+  /// Does the phone hold the direction to the street now? Marks the trail.
+  final bool Function()? onStreet;
 
   /// How many settled fixes we have while waiting for GPS (UI hint).
   int get warmupProgress => _warmup.progress;
@@ -358,7 +362,8 @@ class Recorder extends ChangeNotifier {
         return;
       }
       // 4. smooth jitter
-      final s = _markGap(_smoother.update(p));
+      final at = _markGap(_smoother.update(p));
+      final s = onStreet?.call() ?? false ? at.onStreet() : at;
       _latest = s;
       _lastGood = s;
       // 5. save only after real movement

@@ -221,3 +221,26 @@ alarm sounds and cut off when one begins.
 - Replayed on two real ways back (`test/real_voice_test.dart`): four turns, all
   to the right side. **Not proven yet:** hearing it in a pocket or in wind, and
   a mountain trail.
+
+## The phone holds you to the street (0.13.0)
+
+On the walk of 2027-01-02 17:00 two warnings were false and the line showed a
+corner nobody walked. The GPS of the Redmi Note 13 Pro+ itself keeps the walking
+direction at that of the street: exact whole degrees, repeated every second, and
+the position slides along with it, up to 31 m from the real path. We do not know
+which part of the phone does this. A phone that only reports whole degrees is
+never judged this way and keeps the strict limits.
+
+- The recorder marks points while the direction is held and 15 s after. The
+  marks are saved with the journey.
+- Within 25 m of a mark the limits are 35 m (left the trail) and 45 m (clearly
+  off) instead of 20 and 30 m.
+- **Not when you walk straight away from the trail**: when at least 85 % of the
+  last 20 m led away from it, the strict limits count until you are back.
+- No "slightly left/right" is spoken there. Corners of 50 degrees and more are.
+- Replayed on all 11 recorded walks: both false warnings gone, every real
+  departure told at the same second as before.
+- The price: drifting away from a street at a slant is told at 35 m, not 20 m.
+- The line itself is not better. `gnss_*.csv` now keeps what every satellite
+  measured (first 2 hours, last 5 recordings) and `chip_*.jsonl` how far you
+  turned, to find out whether a position without the street is possible.

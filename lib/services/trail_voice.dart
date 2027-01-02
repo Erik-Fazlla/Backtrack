@@ -295,6 +295,7 @@ List<TrackPoint> _reversed(List<TrackPoint> trail) => [
           accuracyM: trail[i].accuracyM,
           time: trail[i].time,
           gap: i + 1 < trail.length && trail[i + 1].gap,
+          street: trail[i].street,
         ),
     ];
 
